@@ -1174,21 +1174,16 @@ impl App {
     }
 
     /// The right-click menu of labels on a commit (#36): the branch's or tag's own for one; for the labels a "+N"
-    /// stands for, one item each that opens that one's menu in the same place. Empty when none of them is a branch or
-    /// tag the dropdown knows.
-    pub fn graph_label_menu(&mut self, labels: &[RefLabel], at: Point) -> Vec<MenuItem> {
+    /// stands for, one item each with that one's menu beside it. Empty when none of them is a branch or tag the dropdown
+    /// knows.
+    pub fn graph_label_menu(&mut self, labels: &[RefLabel]) -> Vec<MenuItem> {
         let found: Vec<GitRef> = labels.iter().filter_map(|l| self.graph_ref(l)).collect();
         if labels.len() == 1 {
             return found.first().map(|r| self.graph_ref_menu(r)).unwrap_or_default();
         }
         found
             .into_iter()
-            .map(|r| {
-                MenuItem::new(format!("{} ›", r.short_name), move |app| {
-                    let items = app.graph_ref_menu(&r);
-                    app.open_menu(at, items);
-                })
-            })
+            .map(|r| MenuItem::with_menu(r.short_name.clone(), move |app| app.graph_ref_menu(&r)))
             .collect()
     }
 

@@ -226,11 +226,25 @@ pub struct Menu {
     /// Where its bottom goes when there is no room below: the top of the button it drops from, so that it does not
     /// cover the button. None: `at`, as for a menu at the pointer.
     pub above: Option<f32>,
+    /// The menu open beside one of its items (#210), by the item's place.
+    pub sub: Option<(usize, Box<Menu>)>,
+    /// The item the pointer came to, and when: once it has rested there, its menu opens, and one open beside another goes.
+    pub going: Option<(usize, Instant)>,
 }
 
 impl Menu {
     pub fn new(at: Point, items: Vec<MenuItem>) -> Self {
-        Menu { at, items, hovered: None, scroll: Default::default(), reveal: None, over_dialog: false, above: None }
+        Menu {
+            at,
+            items,
+            hovered: None,
+            scroll: Default::default(),
+            reveal: None,
+            over_dialog: false,
+            above: None,
+            sub: None,
+            going: None,
+        }
     }
 }
 
@@ -250,15 +264,24 @@ pub struct MenuItem {
     pub checked: bool,
     pub separator: bool,
     pub action: Option<AppCallback>,
+    /// What the menu that opens beside it has (#210), made each time it opens; in place of an action.
+    pub submenu: Option<Submenu>,
 }
 
+pub type Submenu = std::rc::Rc<dyn Fn(&mut App) -> Vec<MenuItem>>;
+
 impl MenuItem {
+    /// An item with a menu of its own, which opens beside it once the pointer rests on it.
+    pub fn with_menu(title: impl Into<String>, items: impl Fn(&mut App) -> Vec<MenuItem> + 'static) -> Self {
+        MenuItem { action: None, submenu: Some(std::rc::Rc::new(items)), ..Self::new(title, |_| {}) }
+    }
+
     pub fn new(title: impl Into<String>, action: impl FnOnce(&mut App) + 'static) -> Self {
-        MenuItem { title: title.into(), shortcut: String::new(), enabled: true, checked: false, separator: false, action: Some(Box::new(action)) }
+        MenuItem { title: title.into(), shortcut: String::new(), enabled: true, checked: false, separator: false, action: Some(Box::new(action)), submenu: None }
     }
 
     pub fn separator() -> Self {
-        MenuItem { title: String::new(), shortcut: String::new(), enabled: false, checked: false, separator: true, action: None }
+        MenuItem { title: String::new(), shortcut: String::new(), enabled: false, checked: false, separator: true, action: None, submenu: None }
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {

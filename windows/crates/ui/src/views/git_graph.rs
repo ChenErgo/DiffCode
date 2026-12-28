@@ -818,7 +818,7 @@ fn commit_graph(app: &mut App, vs: &mut ViewState, ui: &mut Ui, area: Rect, has_
     }
     if let Some((i, at)) = result.menu {
         // A label's menu is the branch's or tag's own; elsewhere the commit's.
-        let items = match chip_at(at).map(|labels| app.graph_label_menu(&labels, at)) {
+        let items = match chip_at(at).map(|labels| app.graph_label_menu(&labels)) {
             Some(items) if !items.is_empty() => items,
             _ => app.graph_commit_menu(i),
         };
