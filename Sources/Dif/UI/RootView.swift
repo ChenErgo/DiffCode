@@ -33,6 +33,7 @@ struct RootView: View {
                     }
                 }
             }
+            .pointsOutFeatures()
 
             WindowOverlays()
         }

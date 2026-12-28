@@ -758,6 +758,12 @@ enum DebugHooks {
             } else if let number = Int(argument) {
                 manager.select(number: number)
             }
+        case "tip":
+            // "tip:filesApart": the feature's bubble, whatever keeps it away; "tip:use" and "tip:close" press its buttons.
+            switch argument {
+            case "use", "close": store.answerTip(using: argument == "use")
+            default: FeatureTip(rawValue: argument).map(store.pointOut)
+            }
         case "projecttabs":
             // The project tabs in the row (#64), the one on screen marked.
             let active = store.activeTab

@@ -7,6 +7,7 @@ mod caption;
 mod codex_turns;
 pub mod components;
 mod dialog;
+mod feature_tip;
 mod file_tree;
 mod folder_comparison;
 mod git_graph;
@@ -166,6 +167,7 @@ pub fn root(app: &mut App, ui: &mut Ui, platform: &mut dyn Platform) {
         terminal_panel::terminal_panel(app, ui, platform, rect, project, preset.terminal_column(), at_top, growing);
     }
 
+    feature_tip::feature_tip(app, ui);
     project_tabs::all_projects(app, &mut vs, ui, platform);
     popups::popups(app, &mut vs, ui, platform);
     layout_switches::picker(app, ui);
