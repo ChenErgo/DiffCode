@@ -129,7 +129,9 @@ final class AppStore {
     var groupSelection: String?
     var groupSelectedIDs: Set<String> = []
     var groupFolded: Set<String> = []
-    var groupFilter = ""
+    var groupFilter = "" {
+        didSet { if groupFilter.isEmpty { for project in projects where !project.testsFoldedInSearch.isEmpty { project.testsFoldedInSearch = [] } } }
+    }
     /// The message under each group's list, by its folder.
     var groupMessages: [String: String] = [:]
     var isGroupCommitting = false
@@ -504,6 +506,7 @@ final class AppStore {
         project.isVisibleProvider = { [weak self] in self?.isWindowVisible ?? true }
         project.showsIgnored = settings.showIgnoredFiles
         project.usesStagingArea = settings.useStagingArea
+        project.setsTestsApart = settings.testsApart
         project.displayName = settings.projectNames[project.key]
         applyOnlyFolder(to: project)
         project.startWatching()
@@ -1271,9 +1274,7 @@ final class AppStore {
                     return
                 }
             }
-            let ordered = ChangeTree.orderedFiles(from: project.listedFrom, changes: project.shown, flat: settings.flatList,
-                                                  filter: project.filter, splitUnversioned: true)
-            if let first = ordered.first {
+            if let first = project.changesInOrder(flat: settings.flatList).first {
                 project.selectedChangeID = ChangeRow.fileID(first)
                 show(first, in: project)
             } else {
@@ -1359,8 +1360,8 @@ final class AppStore {
     func markInChanges(_ path: String, in project: Project) {
         guard project.tab == .changes else { return }
         if project.comparison != nil {
-            if project.compareChanges.contains(where: { $0.path == path }) {
-                for id in ChangeTree.ancestors(of: path, in: project.compareCollapsed) { project.compareCollapsed.remove(id) }
+            if let change = project.compareChanges.first(where: { $0.path == path }) {
+                project.unfold(change, in: \.compareCollapsed, tests: project.comparedTests)
                 let id = ChangeRow.fileID(path)
                 if project.compareSelectedID != id { project.compareSelectedID = id }
             } else if project.compareSelectedID != nil {
@@ -1372,7 +1373,7 @@ final class AppStore {
         let staged = viewer.request?.isStaged ?? false
         if let change = project.listed.first(where: { $0.path == path && ($0.stage == .staged) == staged })
             ?? project.listed.first(where: { $0.path == path }) {
-            for id in ChangeTree.ancestors(of: path, in: project.collapsed) { project.collapsed.remove(id) }
+            project.unfold(change, in: \.collapsed, tests: project.changesTests)
             let id = ChangeRow.fileID(change)
             if project.selectedChangeID != id { project.selectedChangeID = id }
         } else if project.selectedChangeID != nil {
@@ -1502,17 +1503,11 @@ final class AppStore {
         }
         switch project.tab {
         case .changes where project.comparison != nil:
-            let files = ChangeTree.orderedFiles(from: project.comparedFrom, changes: project.compareChanges, flat: settings.flatList,
-                                                filter: project.filter, splitUnversioned: true)
-            return neighbour(in: files, of: project.compareSelectedID, delta: delta).map { .compare($0) }
+            return neighbour(in: project.comparedInOrder(flat: settings.flatList), of: project.compareSelectedID, delta: delta).map { .compare($0) }
         case .changes:
-            let files = ChangeTree.orderedFiles(from: project.listedFrom, changes: project.shown, flat: settings.flatList,
-                                                filter: project.filter, splitUnversioned: true)
-            return neighbour(in: files, of: project.selectedChangeID, delta: delta).map { .changes($0) }
+            return neighbour(in: project.changesInOrder(flat: settings.flatList), of: project.selectedChangeID, delta: delta).map { .changes($0) }
         case .log:
-            let files = ChangeTree.orderedFiles(from: project.commitFilesFrom, changes: project.commitFiles, flat: settings.flatList,
-                                                filter: "", splitUnversioned: false)
-            return neighbour(in: files, of: project.selectedCommitFileID, delta: delta).map { .log($0) }
+            return neighbour(in: project.commitFilesInOrder(flat: settings.flatList), of: project.selectedCommitFileID, delta: delta).map { .log($0) }
         }
     }
 
@@ -1536,15 +1531,15 @@ final class AppStore {
             project.treeSelectedID = row.id
             treeSelectionChanged(project)
         case .compare(let change):
-            for id in ChangeTree.ancestors(of: change.path, in: project.compareCollapsed) { project.compareCollapsed.remove(id) }
+            project.unfold(change, in: \.compareCollapsed, tests: project.comparedTests)
             project.compareSelectedID = ChangeRow.fileID(change)
             compareSelectionChanged(project)
         case .changes(let change):
-            for id in ChangeTree.ancestors(of: change.path, in: project.collapsed) { project.collapsed.remove(id) }
+            project.unfold(change, in: \.collapsed, tests: project.changesTests)
             project.selectedChangeID = ChangeRow.fileID(change)
             changeSelectionChanged(project)
         case .log(let change):
-            for id in ChangeTree.ancestors(of: change.path, in: project.commitCollapsed) { project.commitCollapsed.remove(id) }
+            project.unfold(change, in: \.commitCollapsed, tests: project.commitTests)
             project.selectedCommitFileID = ChangeRow.fileID(change)
             commitFileSelectionChanged(project)
         }
