@@ -21,7 +21,7 @@
 ; The files whose Open with lists DiffCode, by extension: every language it colours (crates/core/src/syntax.rs, whose
 ; tests compare the two), then other text and code.
 #define FileTypes ""
-#define FileTypes FileTypes + "kt kts java aidl swift js jsx ts tsx mjs cjs mts cts vue svelte py pyi pyw bzl bazel go rs "
+#define FileTypes FileTypes + "kt kts java aidl swift js jsx ts tsx mjs cjs mts cts ets vue svelte py pyi pyw bzl bazel go rs "
 #define FileTypes FileTypes + "c h cc cpp cxx hpp hh hxx m mm inl metal glsl vert frag hlsl cs dart gradle groovy rb podspec "
 #define FileTypes FileTypes + "gemspec rake php sh bash zsh fish command ps1 psm1 psd1 bat cmd sql css scss less sass lua proto "
 #define FileTypes FileTypes + "json json5 jsonc webmanifest map arb cmake xml html htm xhtml svg plist storyboard xib iml xsd "
