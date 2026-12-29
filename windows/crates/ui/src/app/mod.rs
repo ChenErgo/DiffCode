@@ -1015,7 +1015,10 @@ impl App {
                 }
             }
             ViewerEvent::StepFile(delta) => {
-                if !self.step_file(delta) {
+                self.viewer.steps_in = true;
+                let steps = self.step_file(delta);
+                self.viewer.steps_in = false;
+                if !steps {
                     self.viewer.land_on_last_hunk = false;
                     self.say_there_is_no_more(delta);
                 }
