@@ -274,8 +274,8 @@ final class Settings {
     var prominentScrollbars: Bool
     /// The file in miniature beside the code (#126).
     var showMinimap: Bool
-    /// The editor F4 opens the file in, at the line; nil until one is chosen.
-    var editor: ExternalEditor?
+    /// The editors files are opened in, at the line (#215): F4's, and others for a file's menu.
+    var editors = KeptEditors()
     /// The AI tool that writes commit messages and reviews commits (#35), a command line such as `claude -p`; nil
     /// until one is chosen.
     var aiCommand: String?
@@ -420,9 +420,11 @@ final class Settings {
         gitGraphDetailsWidth = (defaults.object(forKey: "gitGraphDetailsWidth") as? Double).map { max(0, $0) }
         threePaneMerge = defaults.object(forKey: "threePaneMerge") as? Bool ?? true
         diffSplit = (defaults.object(forKey: "diffSplit") as? Double).map { min(0.95, max(0.05, $0)) }
-        if let command = defaults.string(forKey: "editorCommand"), !command.isEmpty {
-            editor = ExternalEditor(name: defaults.string(forKey: "editorName") ?? "", command: command)
+        func editor(_ name: String?, _ command: String?) -> ExternalEditor? {
+            command.flatMap { $0.isEmpty ? nil : ExternalEditor(name: name ?? "", command: $0) }
         }
+        editors = KeptEditors(first: editor(defaults.string(forKey: "editorName"), defaults.string(forKey: "editorCommand")),
+                              all: (defaults.array(forKey: "editors") as? [[String: String]] ?? []).compactMap { editor($0["name"], $0["command"]) })
         aiCommand = defaults.string(forKey: "aiCommand").flatMap { $0.isEmpty ? nil : $0 }
         let address = defaults.string(forKey: "aiAddress") ?? "", model = defaults.string(forKey: "aiModel") ?? ""
         let hasEndpoint = !address.isEmpty && !model.isEmpty
@@ -524,8 +526,10 @@ final class Settings {
         defaults.set(gitGraphDetailsWidth, forKey: "gitGraphDetailsWidth")
         defaults.set(threePaneMerge, forKey: "threePaneMerge")
         defaults.set(diffSplit, forKey: "diffSplit")  // nil removes the key
-        defaults.set(editor?.name, forKey: "editorName")
-        defaults.set(editor?.command, forKey: "editorCommand")
+        defaults.set(editors.first?.name, forKey: "editorName")
+        defaults.set(editors.first?.command, forKey: "editorCommand")
+        // Only what the two before leave out; nil removes the key.
+        defaults.set(editors.all == (editors.first.map { [$0] } ?? []) ? nil : editors.all.map { ["name": $0.name, "command": $0.command] }, forKey: "editors")
         defaults.set(aiCommand, forKey: "aiCommand")  // nil removes the key
         defaults.set(aiEndpoint?.address, forKey: "aiAddress")
         defaults.set(aiEndpoint?.model, forKey: "aiModel")

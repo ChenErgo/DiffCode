@@ -62,6 +62,7 @@ pub mod terminal;
 pub mod folder_comparison;
 pub mod text_comparison;
 pub mod files_apart;
+pub mod fold_all;
 pub mod file_filter;
 pub mod compared_authors;
 pub mod feature_tips;
@@ -374,7 +375,7 @@ pub struct App {
     /// The group's list: the row picked, every row selected, the repositories folded, the filter.
     pub group_selection: Option<String>,
     pub group_selected_ids: HashSet<String>,
-    pub group_folded: HashSet<String>,
+    pub group_folds: fold_all::SearchedFolds,
     pub group_filter: crate::text_field::TextField,
     /// The message under each group's list, by its folder's key.
     pub group_messages: HashMap<String, crate::text_field::TextField>,
@@ -571,7 +572,7 @@ impl App {
             selected_group: None,
             group_selection: None,
             group_selected_ids: HashSet::new(),
-            group_folded: HashSet::new(),
+            group_folds: Default::default(),
             group_filter: Default::default(),
             group_messages: HashMap::new(),
             is_group_committing: false,
@@ -3351,13 +3352,10 @@ impl App {
             let (root, path) = (request.root.clone(), request.path.clone());
             // At the line the menu was opened on, not where the caret happens to be.
             let place = self.viewer.canvas.context_location.take();
-            items.push(
-                MenuItem::new(self.open_in_editor_title(), move |app| {
-                    let (line, column) = place.unwrap_or_else(|| app.viewer.canvas.editor_location());
-                    app.open_file_in_editor(root, path, line, column);
-                })
-                .shortcut("F4"),
-            );
+            let mut open = self.open_in_editor_items(&root, &path, move |app| place.unwrap_or_else(|| app.viewer.canvas.editor_location()));
+            let first = open.remove(0).shortcut("F4");
+            items.push(first);
+            items.append(&mut open);
         }
         if self.can_show_in_project() {
             items.push(MenuItem::new(l("Show in Project", "在项目中查看"), |app| app.show_in_project()));

@@ -34,6 +34,8 @@ final class AppStore {
     let comparesTexts: Bool
     /// This window compares two folders (#146), and has no projects either; nil for every other.
     let folders: FolderComparisonModel?
+    /// The file lists as they were drawn last.
+    @ObservationIgnored let listings = KeptListings()
     /// This window lists the turns of Codex's that changed a file (#206), and has no projects either; nil for every other.
     let codexTurns: CodexTurnsModel?
     /// Two texts or two folders beside each other: no projects, no terminals.
@@ -126,13 +128,21 @@ final class AppStore {
     var selectedGroup: String?
     /// Several rows of the projects' list picked at once, to remove them together (#121).
     var projectPicks = ProjectPicks()
-    /// The group's list: the row picked, every row selected, the repositories folded, the filter.
+    /// The group's list: the row picked, every row selected, the filter, the repositories folded.
     var groupSelection: String?
     var groupSelectedIDs: Set<String> = []
-    var groupFolded: Set<String> = []
     var groupFileFilter: FileFilter { FileFilter(groupFilter, isPattern: settings.filtersByPattern) }
     var groupFilter = "" {
-        didSet { if groupFilter.isEmpty { for project in projects where !project.apartFoldedInSearch.isEmpty { project.apartFoldedInSearch = [] } } }
+        didSet {
+            guard groupFileFilter.isEmpty else { return }
+            groupFolds.inSearch = []
+            for project in projects where !project.foldedInSearch.isEmpty { project.foldedInSearch = [] }
+        }
+    }
+    private var groupFolds = SearchedFolds()
+    var groupFolded: Set<String> {
+        get { groupFolds[searching: !groupFileFilter.isEmpty] }
+        set { groupFolds[searching: !groupFileFilter.isEmpty] = newValue }
     }
     /// The message under each group's list, by its folder.
     var groupMessages: [String: String] = [:]
@@ -1963,9 +1973,7 @@ final class AppStore {
         if let project = currentProject { addHistoryItems(to: menu, project: project, on: asked) }
         if AppEnvironment.canOpenEditors, let request = viewer.request {
             let place = asked?.contextEditorLocation ?? viewer.container?.canvas.editorLocation() ?? (line: 1, column: 1)
-            menu.addItem(ClosureMenuItem(openInEditorTitle) { [weak self] in
-                self?.openInEditor(root: request.root, path: request.path, line: place.line, column: place.column)
-            })
+            addOpenInEditorItems(to: menu, root: request.root, path: request.path) { place }
         }
         if canShowInProject { menu.addItem(ClosureMenuItem(Self.showInProjectTitle) { [weak self] in self?.showInProject() }) }
         if !hasNoProjects {

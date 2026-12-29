@@ -1845,6 +1845,10 @@ enum DebugHooks {
         case "seteditor":
             // "seteditor:<command>" with {file}, {line}, {column}; empty forgets the editor.
             store.setEditor(argument.isEmpty ? nil : ExternalEditor(name: EditorCommand.name(of: argument), command: argument))
+        case "addeditor":
+            store.settings.editors.add(ExternalEditor(name: EditorCommand.name(of: argument), command: argument))
+            store.settings.save()
+        case "manageeditors": store.manageEditors()
         case "openeditor": store.openInEditor()
         case "chooseeditor": store.chooseEditor()
         case "editorcommand": store.editEditorCommand()
@@ -1853,7 +1857,7 @@ enum DebugHooks {
             let place = canvas.map { "\($0.editorLocation().line):\($0.editorLocation().column)" } ?? "-"
             let context = canvas?.contextEditorLocation.map { "\($0.line):\($0.column)" } ?? "-"
             FileHandle.standardError.write(Data("""
-                editorstate: editor=\(store.settings.editor.map { "\($0.name) | \($0.command)" } ?? "-") \
+                editorstate: editor=\(store.settings.editors.first.map { "\($0.name) | \($0.command)" } ?? "-") \
                 location=\(place) context=\(context) title=\(store.openInEditorTitle.debugDescription)
 
                 """.utf8))

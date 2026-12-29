@@ -315,9 +315,11 @@ extension AppStore {
                        symbol: "doc.richtext", group: .view, key: "m", modifiers: [.command, .shift],
                        isEnabled: { viewer.markdownMode != nil }) { viewer.cycleMarkdownMode() },
             AppCommand(id: "view.flat", title: L("Toggle Tree / Flat List", "切换 目录树 / 平铺列表"), symbol: "list.bullet", group: .view) { [weak self] in
-                guard let self else { return }
-                self.settings.flatList.toggle()
-                self.settings.save()
+                self?.toggleFlatList()
+            },
+            AppCommand(id: "view.foldFolders", title: L("Collapse or Expand All Folders of the File List", "全部折叠 / 展开文件列表里的目录"),
+                       symbol: "arrow.down.and.line.horizontal.and.arrow.up", group: .view) { [weak self] in
+                self?.foldOrOpenAllOnScreen()
             },
             AppCommand(id: "view.testsApart", title: L("Group Tests and Images Separately", "测试和图片单独分组"), symbol: "testtube.2", group: .view) { [weak self] in
                 self?.toggleFilesApart()

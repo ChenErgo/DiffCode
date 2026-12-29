@@ -336,10 +336,14 @@ pub fn default_commands(app: &App) -> Vec<Command> {
         Command::new("view.unfoldAll", l("Expand All Blocks", "全部展开"), Icon::ChevronDown, View, |a| a.viewer.canvas.unfold_all_blocks())
             .key(Char('='), CTRL_SHIFT)
             .also(Char('+'), CTRL_SHIFT),
-        Command::new("view.flat", l("Toggle Tree / Flat List", "切换 目录树 / 平铺列表"), Icon::List, View, |a| {
-            a.settings.flat_list = !a.settings.flat_list;
-            a.settings.save();
-        }),
+        Command::new("view.flat", l("Toggle Tree / Flat List", "切换 目录树 / 平铺列表"), Icon::List, View, |a| a.toggle_flat_list()),
+        Command::new(
+            "view.foldFolders",
+            l("Collapse or Expand All Folders of the File List", "全部折叠 / 展开文件列表里的目录"),
+            Icon::ArrowCollapseAll,
+            View,
+            |a| a.fold_or_open_all_on_screen(),
+        ),
         Command::new("view.testsApart", l("Group Tests and Images Separately", "测试和图片单独分组"), Icon::Beaker, View, |a| a.toggle_files_apart()),
         // The projects' list (#132), as its header's buttons do; during a search, what the search found.
         Command::new("projects.expandAll", l("Expand All Projects", "全部展开项目"), Icon::ArrowExpandAll, View, |a| a.expand_all_projects()),

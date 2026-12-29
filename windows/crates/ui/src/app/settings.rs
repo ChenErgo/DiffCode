@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use super::project_scripts::ProjectScript;
 use crate::ai_api::{Endpoint, KeyPlace};
 use crate::core::ai::{self, MessageFormat};
-use crate::core::external_editor::{self, ExternalEditor};
+use crate::core::external_editor::{self, ExternalEditor, KeptEditors};
 use crate::core::lang::l;
 use crate::layout::{Preset, SizeKey, Sizes};
 use crate::markdown::MarkdownMode;
@@ -617,8 +617,8 @@ pub struct Settings {
     pub check_updates: bool,
     /// A release the user chose to skip: not offered again until a newer one.
     pub skipped_update: Option<String>,
-    /// The editor F4 opens files in; None until the user picks one.
-    pub editor: Option<ExternalEditor>,
+    /// The editors files are opened in (#215): F4's, and others for a file's menu.
+    pub editors: KeptEditors,
     /// The AI tool that writes commit messages and reviews commits (#35), a command line such as `claude -p`; None
     /// until one is chosen.
     pub ai_command: Option<String>,
@@ -831,7 +831,7 @@ impl Default for Settings {
             shortcuts: Vec::new(),
             check_updates: true,
             skipped_update: None,
-            editor: None,
+            editors: KeptEditors::default(),
             ai_command: None,
             ai_api: None,
             ai_uses_api: false,
@@ -927,6 +927,12 @@ impl Settings {
                         if let (Some(repo), Some(reference), Ok(choice)) = (decode_favorite_key(repo), decode_favorite_key(reference), v.parse::<bool>()) {
                             s.branch_favorites.entry(repo).or_default().insert(reference, choice);
                         }
+                    }
+                }
+                // One line an editor, as a script has.
+                "editor" => {
+                    if let Some((name, command)) = v.split_once('\t').filter(|(_, command)| !command.is_empty()) {
+                        s.editors.add(ExternalEditor { name: name.into(), command: command.into() });
                     }
                 }
                 // One line a script: its name, a tab, its command.
@@ -1070,10 +1076,8 @@ impl Settings {
         s.branch_double_click = map.get("branchDoubleClick").and_then(|v| BranchDoubleClick::from_key(v)).unwrap_or(BranchDoubleClick::Checkout);
         s.check_updates = b("checkUpdates").unwrap_or(true);
         s.skipped_update = map.get("skippedUpdate").filter(|v| !v.is_empty()).map(|v| v.to_string());
-        if let Some(command) = name("editorCommand") {
-            let name = name("editorName").unwrap_or_else(|| external_editor::name_of(&command));
-            s.editor = Some(ExternalEditor { name, command });
-        }
+        let first = name("editorCommand").map(|command| ExternalEditor { name: name("editorName").unwrap_or_else(|| external_editor::name_of(&command)), command });
+        s.editors = KeptEditors::new(first, s.editors.all().to_vec());
         s.ai_command = name("aiCommand");
         s.ai_api = name("aiAddress").zip(name("aiModel")).map(|(address, model)| Endpoint { address, model });
         s.ai_uses_api = s.ai_api.is_some() && map.get("aiSource").is_some_and(|v| *v == "api");
@@ -1274,9 +1278,16 @@ impl Settings {
         if let Some(v) = &self.skipped_update {
             put("skippedUpdate", v.clone());
         }
-        if let Some(e) = &self.editor {
+        let first = self.editors.first();
+        if let Some(e) = first {
             put("editorName", e.name.clone());
             put("editorCommand", e.command.clone());
+        }
+        // Only what the two before leave out.
+        if self.editors.all().iter().ne(first) {
+            for e in self.editors.all() {
+                put("editor", format!("{}\t{}", e.name.replace('\t', " "), e.command));
+            }
         }
         if let Some(c) = &self.ai_command {
             put("aiCommand", c.clone());
@@ -1455,6 +1466,33 @@ mod tests {
         assert_eq!(script(" a\tb\n", " make\nall "), ProjectScript { name: "a b".into(), command: "make all".into() });
     }
 
+    /// #215. An older version knows only the first two keys.
+    #[test]
+    fn several_editors_are_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.ini");
+        let editor = |name: &str, command: &str| ExternalEditor { name: name.into(), command: command.into() };
+        let (one, two, three) = (editor("One", "one {file}"), editor("二 = 2", "two --at={line} {file}"), editor("Three", "three\t{file}"));
+        let mut s = Settings::load(&file);
+        assert_eq!(s.editors, KeptEditors::default());
+        let all = [
+            KeptEditors::new(Some(one.clone()), vec![]),
+            KeptEditors::new(Some(two.clone()), vec![one.clone(), two.clone(), three.clone()]),
+            KeptEditors::new(None, vec![one.clone(), two.clone()]),
+            KeptEditors::new(None, vec![three.clone()]),
+            KeptEditors::default(),
+        ];
+        for (editors, lines) in all.into_iter().zip([0, 3, 2, 1, 0]) {
+            s.editors = editors;
+            s.save();
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert_eq!(text.lines().filter(|l| l.starts_with("editor=")).count(), lines, "{text}");
+            assert_eq!(Settings::load(&file).editors, s.editors, "{text}");
+        }
+        std::fs::write(&file, "editorName=Three\neditorCommand=three\t{file}\neditor=One\tone {file}\neditor=nothing\neditor=None\t\n").unwrap();
+        assert_eq!(Settings::load(&file).editors, KeptEditors::new(Some(three.clone()), vec![three, one]));
+    }
+
     #[test]
     fn the_scripts_of_every_project_are_kept_once_and_the_others_stay_with_their_project() {
         let dir = tempfile::tempdir().unwrap();
@@ -1570,10 +1608,10 @@ mod tests {
         s.terminal_cursor = TerminalCursor::Bar;
         assert_eq!(s.code_cursor, CodeCursor::Bar);
         s.code_cursor = CodeCursor::Block;
-        s.editor = Some(ExternalEditor {
+        s.editors.choose(Some(ExternalEditor {
             name: "GoLand".into(),
             command: r#""C:\Program Files\JetBrains\GoLand 2024.1\bin\goland64.exe" --line {line} --column {column} {file}"#.into(),
-        });
+        }));
         s.ai_command = Some("codex exec -".into());
         assert_eq!(s.ai_tool(), Some(AiTool::Command("codex exec -".into())));
         s.ai_api = Some(Endpoint { address: "https://api.example.com/v1".into(), model: "small-1".into() });

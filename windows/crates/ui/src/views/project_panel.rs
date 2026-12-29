@@ -2,6 +2,7 @@
 //! its files (#167).
 
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::commit_panel;
@@ -10,12 +11,13 @@ use super::file_tree;
 use crate::app::branch_actions::side_items;
 use crate::app::change_tree::{self, ChangeRow, RowKind};
 use crate::app::edits::{can_delete, can_rollback};
-use crate::app::listing::{FilesByPlace, Listing, ListingKey, ListingPart};
+use crate::app::listing::Listing;
 use crate::app::patch_actions::PatchSource;
 use crate::app::project::{CompareCounts, Comparison, ProjectId, ProjectTab};
 use crate::app::settings::{AuthorAvatars, LogDetails};
 use crate::app::feature_tips::FeatureTip;
 use crate::app::files_apart::FileList;
+use crate::app::fold_all::FoldAll;
 use crate::app::{ids, App, MenuItem, PlatformRequest};
 use crate::commit_message::MessageAct;
 use crate::canvas::Inclusion;
@@ -118,13 +120,7 @@ fn tabs(app: &mut App, ui: &mut Ui, id: ProjectId, rect: Rect) {
         r
     };
     if all && tab.is_some() {
-        let flat = app.settings.flat_list;
-        let r = next(&mut right);
-        let icon = if flat { Icon::List } else { Icon::TextBulletListTree };
-        if icon_button(ui, Id::new("tab-flat"), r, icon, &l("Toggle Tree / Flat List", "切换 目录树 / 平铺列表"), true, false).clicked {
-            app.settings.flat_list = !app.settings.flat_list;
-            app.settings.save();
-        }
+        flat_list_button(app, ui, Id::new("tab-flat"), next(&mut right), true);
         if tests {
             files_apart_button(app, ui, Id::new("tab-tests"), next(&mut right));
         }
@@ -631,7 +627,11 @@ fn changes_list(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &mut d
     let Some(p) = app.project(id) else { return };
     if p.listed().len() > 8 || !p.filter.text.is_empty() {
         let row = area.take_top(t.s(36.0));
-        let field = Rect::new(row.x + t.s(8.0), row.y + t.s(8.0), row.w - t.s(16.0), t.s(26.0));
+        let all = kept_files(app, vs, id, FileList::Changes).and_then(|kept| kept.fold_all);
+        if let Some(all) = all.filter(|all| fold_all_button(ui, Id::new("changes-fold-all"), beside_filter(ui, row, 0), *all)) {
+            app.fold_or_open(id, FileList::Changes, all);
+        }
+        let field = filter_field(ui, row, usize::from(all.is_some()));
         if let Some(p) = app.project_mut(id) {
             let (outcome, toggled) = components::file_filter_field(ui, platform, Id::new("changes-filter").with(id), field, &mut p.filter, p.filters_by_pattern);
             if matches!(outcome, FieldOutcome::Submit | FieldOutcome::Cancel) {
@@ -668,11 +668,9 @@ fn changes_list(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &mut d
     }
     let list_id = ids::list();
     let from = p.listed_from().to_string();
-    let mut key = listing_key(app, id, p.listed_version(), FileList::Changes, &from);
-    key.parts[0].only_conflicts = p.shows_only_conflicts();
-    let files_apart = key.parts[0].files_apart;
+    let files_apart = p.apart_in(FileList::Changes).is_on;
     let shown = p.shown();
-    let listing = vs.listing(list_id.with(("changes", id)), key, |key| file_listing(&shown, key, true));
+    let Some(listing) = kept_files(app, vs, id, FileList::Changes) else { return };
     let rows = &listing.rows;
     if rows.is_empty() {
         components::no_file_matches(ui, area, &p.file_filter());
@@ -792,34 +790,40 @@ fn changes_list(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &mut d
     }
 }
 
-/// What one repository's list is made from: files of the value numbered `version`.
-/// `from`: the folder its rows start at.
-fn listing_key(app: &App, id: ProjectId, version: u64, list: FileList, from: &str) -> ListingKey {
-    let p = app.project(id);
-    let apart = p.map(|p| p.apart_in(list)).unwrap_or_default();
-    let part = ListingPart {
-        project: id,
-        version,
-        staging: p.is_some_and(|p| p.staging()),
-        title: String::new(),
-        collapsed: apart.collapsed,
-        from: from.to_string(),
-        only_conflicts: false,
-        files_apart: apart.is_on,
+/// One of a project's lists as it was drawn last, while nothing it is made from was written to.
+fn kept_files(app: &App, vs: &mut ViewState, id: ProjectId, list: FileList) -> Option<Rc<Listing>> {
+    let place = Id::new("project-files").with((list as usize, id));
+    Some(vs.listing(place, app.files_key(id, list)?, |key| app.files_listing(id, list, key)))
+}
+
+/// Folds every folder of the list under it, or opens them all again; true when it was clicked.
+pub(super) fn fold_all_button(ui: &mut Ui, id: Id, rect: Rect, all: FoldAll) -> bool {
+    let (icon, tip) = match all {
+        FoldAll::Fold => (Icon::ArrowCollapseAll, l("Collapse All", "全部折叠")),
+        FoldAll::Open => (Icon::ArrowExpandAll, l("Expand All", "全部展开")),
     };
-    ListingKey {
-        parts: vec![part],
-        flat: app.settings.flat_list,
-        filter: p.filter(|_| list != FileList::Commit).map(|p| p.file_filter()).unwrap_or_default(),
-        folded: HashSet::new(),
-        chinese: crate::core::lang::is_chinese(),
+    icon_button(ui, id, rect, icon, &tip, true, false).clicked
+}
+
+/// Tree or flat, for every list of changed files.
+pub(super) fn flat_list_button(app: &mut App, ui: &mut Ui, id: Id, rect: Rect, enabled: bool) {
+    let icon = if app.settings.flat_list { Icon::List } else { Icon::TextBulletListTree };
+    if icon_button(ui, id, rect, icon, &l("Toggle Tree / Flat List", "切换 目录树 / 平铺列表"), enabled, false).clicked {
+        app.toggle_flat_list();
     }
 }
 
-fn file_listing(changes: &[FileChange], key: &ListingKey, split: bool) -> Listing {
-    let part = &key.parts[0];
-    let rows = change_tree::rows_from(&part.from, changes, key.flat, &part.collapsed, &key.filter, split, part.files_apart);
-    Listing::new(rows, vec![FilesByPlace::new(changes, &key.filter, split, &part.from, part.files_apart)])
+/// The place of a button beside the filter field over a list, the last one first.
+pub(super) fn beside_filter(ui: &Ui, row: Rect, place: usize) -> Rect {
+    let t = ui.theme;
+    Rect::new(row.right() - t.s(6.0) - t.s(26.0) - t.s(30.0) * place as f32, row.y + t.s(9.0), t.s(26.0), t.s(24.0))
+}
+
+/// The field itself, before that many buttons.
+pub(super) fn filter_field(ui: &Ui, row: Rect, buttons: usize) -> Rect {
+    let t = ui.theme;
+    let end = if buttons == 0 { row.right() - t.s(8.0) } else { beside_filter(ui, row, buttons - 1).x - t.s(4.0) };
+    Rect::new(row.x + t.s(8.0), row.y + t.s(8.0), end - row.x - t.s(8.0), t.s(26.0))
 }
 
 /// A tooltip for the row under the pointer (the file's path, or where it was renamed from).
@@ -888,7 +892,7 @@ pub(super) fn reveal_items(app: &App, id: ProjectId, path: &str, items: &mut Vec
     let full = crate::core::diff::join_repo_path(&p.url, path);
     // On another computer (#13): no editor or file manager here can open it.
     if !crate::core::ssh::is_remote(&p.url) {
-        items.push(app.open_in_editor_item(&p.url, path));
+        items.extend(app.open_listed_in_editor_items(&p.url, path));
         items.push(MenuItem::new(l("Reveal in File Explorer", "在资源管理器中显示"), move |app| app.requests.push(PlatformRequest::Reveal(full))));
     }
     items.extend(crate::app::copy_path_items(vec![path.to_string()], p.url.clone()));
@@ -953,6 +957,7 @@ fn change_menu(app: &mut App, id: ProjectId, row: &ChangeRow) -> Vec<MenuItem> {
                 p.toggle_fold(&r, FileList::Changes);
             }
         }));
+        items.push(MenuItem::new(l("Collapse All", "全部折叠"), move |app| app.fold_or_open(id, FileList::Changes, FoldAll::Fold)));
         items.push(MenuItem::new(l("Expand All", "全部展开"), move |app| {
             if let Some(p) = app.project_mut(id) {
                 p.unfold_all(FileList::Changes);
@@ -1451,18 +1456,22 @@ fn comparison_list(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &mu
     let has_authors = p.offers_compared_authors() && !p.compare_changes.is_empty();
     if p.compare_changes.len() > 8 || !p.filter.text.is_empty() || has_authors {
         let row = area.take_top(t.s(36.0));
-        let who = Rect::new(row.right() - t.s(6.0) - t.s(26.0), row.y + t.s(9.0), t.s(26.0), t.s(24.0));
+        let all = kept_files(app, vs, id, FileList::Compared).and_then(|kept| kept.fold_all);
+        if let Some(all) = all.filter(|all| fold_all_button(ui, Id::new("compare-fold-all"), beside_filter(ui, row, usize::from(has_authors)), *all)) {
+            app.fold_or_open(id, FileList::Compared, all);
+        }
         if has_authors {
+            let who = beside_filter(ui, row, 0);
             // Whose files are listed (#213).
             let tip = l("Show only the files one person changed", "只看某个人改过的文件");
-            if icon_button(ui, Id::new("compare-author"), who, Icon::Person, &tip, true, p.compared_author().is_some()).clicked {
+            let picked = app.project(id).is_some_and(|p| p.compared_author().is_some());
+            if icon_button(ui, Id::new("compare-author"), who, Icon::Person, &tip, true, picked).clicked {
                 app.ask_who_changed(id);
                 let items = compared_author_menu(app, id);
                 app.open_menu(Point::new(who.x, who.bottom() + t.s(2.0)), items);
             }
         }
-        let end = if has_authors { who.x - t.s(4.0) } else { row.right() - t.s(8.0) };
-        let field = Rect::new(row.x + t.s(8.0), row.y + t.s(8.0), end - row.x - t.s(8.0), t.s(26.0));
+        let field = filter_field(ui, row, usize::from(has_authors) + usize::from(all.is_some()));
         if let Some(p) = app.project_mut(id) {
             let (outcome, toggled) = components::file_filter_field(ui, platform, Id::new("compare-filter").with(id), field, &mut p.filter, p.filters_by_pattern);
             if matches!(outcome, FieldOutcome::Submit | FieldOutcome::Cancel) {
@@ -1515,8 +1524,7 @@ fn comparison_list(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &mu
     let list_id = ids::list();
     let memory = list_id.with(("compare", id));
     let from = p.compared_from().to_string();
-    let key = listing_key(app, id, p.compared_shown().version(), FileList::Compared, &from);
-    let listing = vs.listing(memory, key, |key| file_listing(p.compared_shown(), key, true));
+    let Some(listing) = kept_files(app, vs, id, FileList::Compared) else { return };
     let rows = &listing.rows;
     if rows.is_empty() {
         components::no_file_matches(ui, area, &p.file_filter());
@@ -1604,10 +1612,10 @@ fn comparison_list(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &mu
     }
 }
 
-/// Tests folded while something was typed over the list are open again the next time.
+/// What was folded while something was typed over the list is open again the next time.
 fn forget_search_folding(app: &mut App, id: ProjectId) {
-    if let Some(p) = app.project_mut(id).filter(|p| p.filter.text.is_empty()) {
-        p.apart_folded_in_search.clear();
+    if let Some(p) = app.project_mut(id).filter(|p| p.file_filter().is_empty()) {
+        p.folded_in_search.clear();
     }
 }
 
@@ -1620,6 +1628,7 @@ fn compare_menu(app: &mut App, id: ProjectId, row: &ChangeRow) -> Vec<MenuItem> 
                 p.toggle_fold(&r, FileList::Compared);
             }
         }));
+        items.push(MenuItem::new(l("Collapse All", "全部折叠"), move |app| app.fold_or_open(id, FileList::Compared, FoldAll::Fold)));
         items.push(MenuItem::new(l("Expand All", "全部展开"), move |app| {
             if let Some(p) = app.project_mut(id) {
                 p.unfold_all(FileList::Compared);
@@ -2237,7 +2246,15 @@ fn ref_chip(ui: &mut Ui, x: f32, cy: f32, label: &RefLabel, w: f32) {
 fn commit_detail(app: &mut App, vs: &mut ViewState, ui: &mut Ui, id: ProjectId, rect: Rect) {
     let t = ui.theme;
     let mut area = rect;
-    let shows = detail_tabs(app, ui, area.take_top(t.s(28.0)));
+    let row = area.take_top(t.s(28.0));
+    let shows = detail_tabs(app, ui, row);
+    // At the end of the tabs' row, over the files.
+    if let Some(all) = kept_files(app, vs, id, FileList::Commit).and_then(|kept| kept.fold_all).filter(|_| shows != LogDetails::Message) {
+        let place = Rect::new(row.right() - t.s(34.0), row.center().y - t.s(12.0), t.s(26.0), t.s(24.0));
+        if fold_all_button(ui, Id::new("commit-fold-all"), place, all) {
+            app.fold_or_open(id, FileList::Commit, all);
+        }
+    }
     let left_out = app.project(id).map_or(0, |p| p.commit_left_out);
     if left_out > 0 && shows != LogDetails::Message {
         let text = if left_out == 1 {
@@ -2353,8 +2370,7 @@ fn commit_detail(app: &mut App, vs: &mut ViewState, ui: &mut Ui, id: ProjectId, 
     let list_id = ids::log_files();
     let memory = list_id.with(("files", id));
     let from = p.commit_files_from().to_string();
-    let key = listing_key(app, id, p.commit_files.version(), FileList::Commit, &from);
-    let listing = vs.listing(memory, key, |key| file_listing(&p.commit_files, key, false));
+    let Some(listing) = kept_files(app, vs, id, FileList::Commit) else { return };
     let rows = &listing.rows;
     let selected = p.selected_commit_file_id.clone();
     let flat = app.settings.flat_list;
