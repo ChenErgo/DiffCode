@@ -2376,7 +2376,7 @@ fn commit_detail(app: &mut App, vs: &mut ViewState, ui: &mut Ui, id: ProjectId, 
     let flat = app.settings.flat_list;
     let mut clicks = RowClicks::default();
     let row_h = t.s(24.0);
-    let view = ListView::new(list_id, area, row_h, &listing.ids, selected.as_deref());
+    let view = ListView::new(list_id, area, row_h, &listing.ids, selected.as_deref()).draggable();
     let result = components::list(ui, vs.list(memory), view, |ui, i, r, _, _| {
         draw_change_row(ui, list_id, &rows[i], i, r, flat.then_some(from.as_str()), None, &mut clicks);
     });
@@ -2403,6 +2403,9 @@ fn commit_detail(app: &mut App, vs: &mut ViewState, ui: &mut Ui, id: ProjectId, 
         }
     } else if result.select.is_some() {
         app.picked_in_list(id);
+    }
+    if let Some(i) = result.drag {
+        app.drag_commit_changes(&rows[i].id, id);
     }
     if let Some(i) = result.double_clicked {
         if rows[i].file().is_some() {
