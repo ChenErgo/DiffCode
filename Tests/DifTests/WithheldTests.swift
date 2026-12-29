@@ -120,6 +120,12 @@ final class WithheldTests: XCTestCase {
         XCTAssertTrue(Withheld.fromDiff(section("my app/.env", "my app/.env", body)).hasSuffix(secret))
     }
 
+    /// With `diff.suppressBlankEmpty`, git writes a blank line without its mark: the file goes on after it.
+    func testABlankLineWithoutItsMarkEndsNoFile() {
+        XCTAssertEqual(Withheld.fromDiff("diff --git a/.env b/.env\n@@ -1,3 +1,3 @@\n-A=1\n\n+plain words\ndiff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n+b\n"),
+                       "diff --git a/.env b/.env\n[+1 -1 lines left out: the file may hold secrets]\ndiff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n+b\n")
+    }
+
     /// `git show` of a commit, and the diffs of several repositories one after the other.
     func testWhatIsAroundTheFilesStays() {
         let start = "commit 1234567\nAuthor: Test Author <test@example.com>\n\n    Rotate ", stat = "\n\n .env | 2 +-\n\ndiff --git a/.env b/.env\n"
