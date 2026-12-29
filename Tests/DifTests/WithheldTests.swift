@@ -140,10 +140,10 @@ final class WithheldTests: XCTestCase {
     func testAPromptSaysThatSomethingWasLeftOut() {
         let token = "ghp_" + random
         let diff = Withheld.fromDiff("diff --git a/a.js b/a.js\n@@ -1 +1 @@\n-x\n+call(\"\(token)\")\n")
-        for prompt in [AICommand.messagePrompt(diff: diff, recent: [], chinese: false), AICommand.reviewPrompt(commit: diff, chinese: false)] {
+        for prompt in [AICommand.messagePrompt(changes: ChangeDigest(text: diff), recent: [], chinese: false), AICommand.reviewPrompt(commit: diff, chinese: false)] {
             XCTAssertTrue(prompt.contains("DiffCode took keys, passwords"))
             XCTAssertFalse(prompt.contains(token))
         }
-        XCTAssertFalse(AICommand.messagePrompt(diff: "d\n", recent: [], chinese: false).contains("DiffCode took"))
+        XCTAssertFalse(AICommand.messagePrompt(changes: ChangeDigest(text: "d\n"), recent: [], chinese: false).contains("DiffCode took"))
     }
 }
