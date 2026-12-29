@@ -1601,6 +1601,9 @@ final class AppStore {
             return
         }
         guard let project = currentProject, viewer.request != nil, viewer.saveEdits() else { return }
+        // With nothing left to read, the keyboard goes back to the list, for the next file to be picked.
+        let hadFocus = viewerHasFocus
+        defer { if hadFocus, viewer.request == nil, shownRegions.contains(.list) { focusList() } }
         // Its tab (#120): with others open, the one next to it shows.
         if let id = project.activeTabID {
             closeTab(id, in: project)
@@ -1608,6 +1611,21 @@ final class AppStore {
         }
         viewerClosed(project)
         viewer.clear()
+    }
+
+    /// ⌘W: closes what is in front, one thing at a time: a popup, the terminal that has the keyboard, the file on screen
+    /// or its tab. False when there is none of them, or the window is there for its one file or comparison: then the
+    /// window closes.
+    func closeFront() -> Bool {
+        if popup != nil {
+            dismissPopup()
+            return true
+        }
+        if terminals.closeFocused() { return true }
+        guard !hasNoProjects, currentProject != nil, viewer.request != nil, shownRegions.contains(.viewer),
+              !terminals.isMaximized else { return false }
+        closeViewerFile()
+        return true
     }
 
     /// What closing the viewer lets go of: what had the file on screen picked, so that picking it again opens it.

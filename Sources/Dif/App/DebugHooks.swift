@@ -1082,6 +1082,8 @@ enum DebugHooks {
                 store.openTerminal(inGroup: folder)
             }
         case "closefile": store.closeViewerFile()
+        // As ⌘W in this window, which a window that stays behind does not get.
+        case "closefront": (NSApp.delegate as? AppDelegate)?.closeFront(in: store.window)
         case "pause": break
         case "groupfold":
             // "groupfold:ws": folds or unfolds the group of the folder of that name (#32).

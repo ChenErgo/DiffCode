@@ -52,6 +52,8 @@ struct AppCommand: Identifiable {
     var modifiers: NSEvent.ModifierFlags = []
     /// Shown instead of the derived label, for shortcuts that are not menu key equivalents (double Shift).
     var shortcutLabel: String?
+    /// Shown while it has no key of its own: keys of another menu item that do this too.
+    var keysElsewhere = ""
     var separatorBefore = false
     /// The submenu of its group's menu it goes in ("Git Flow"), under `menuTitle` there.
     var submenu: String?
@@ -64,7 +66,7 @@ struct AppCommand: Identifiable {
     let action: () -> Void
 
     var shortcut: String {
-        shortcutLabel ?? KeyLabel.describe(key: key, modifiers: modifiers)
+        shortcutLabel ?? (key.isEmpty ? keysElsewhere : KeyLabel.describe(key: key, modifiers: modifiers))
     }
 
     /// Its keys are handled outside the menu (double Shift, ⌫ in a list), so they can't be changed (#74).
@@ -283,9 +285,10 @@ extension AppStore {
                 guard let self else { return }
                 self.setTreeInList(!self.settings.treeInList)
             },
-            // No key of its own: ⌘W closes the window or the terminal's tab. One can be given in Settings (#74).
+            // ⌘W does this too, but not only this (`closeFront`), so it is the Window menu's. A key for this alone can be
+            // given in Settings (#74).
             // With files open in tabs (#120), the tab on screen.
-            AppCommand(id: "view.closeFile", title: L("Close File", "关闭文件"), symbol: "xmark", group: .view,
+            AppCommand(id: "view.closeFile", title: L("Close File", "关闭文件"), symbol: "xmark", group: .view, keysElsewhere: "⌘W",
                        isEnabled: { viewer.request != nil }) { [weak self] in self?.closeViewerFile() },
         ]
         all += WindowLayout.Preset.allCases.map { preset in

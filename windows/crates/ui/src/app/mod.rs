@@ -2578,12 +2578,17 @@ impl App {
         if self.viewer.request.is_none() || !self.viewer.save_edits() {
             return;
         }
+        let had_focus = self.viewer_has_focus();
         // Its tab (#120): with others open, the one next to it shows.
         if let Some(tab) = self.project(id).and_then(|p| p.active_tab) {
             self.close_viewer_tab(id, tab);
-            return;
+        } else {
+            self.close_shown_file(id);
         }
-        self.close_shown_file(id);
+        // With nothing left to read, the keyboard goes back to the list, for the next file to be picked.
+        if had_focus && self.viewer.request.is_none() && self.shown_regions().contains(&crate::layout::Region::List) {
+            self.focus_list();
+        }
     }
 
     /// The file on screen goes, and the viewer stays empty until a file is picked again (#87).
@@ -4004,6 +4009,41 @@ mod tests {
         app.sync_viewer();
         assert_eq!(app.viewer.request.as_ref().map(|r| r.path.as_str()), Some("app.txt"));
         assert!(app.projects[0].viewer_closed.is_none());
+
+        // Ctrl+W closes one thing at a time, from the front, and never the window.
+        fn ctrl_w(app: &mut App) -> Option<String> {
+            let (mut state, mut painter, theme) = (
+                crate::ui::UiState::default(),
+                crate::markdown::export::NoPainter,
+                crate::theme::Theme::new(crate::theme_file::builtin("default").unwrap(), false, 13.0, 13.0),
+            );
+            let key = crate::input::Event::Key {
+                key: crate::input::Key::Char('w'),
+                mods: crate::input::Modifiers { ctrl: true, ..crate::input::Modifiers::NONE },
+                repeat: false,
+            };
+            let room = crate::geom::Size::new(1200.0, 800.0);
+            let mut ui = Ui::begin(&mut state, &mut painter, &crate::markdown::layout::tests::FakeBackend, &theme, Some(key), room);
+            commands::handle_shortcuts(app, &mut ui);
+            ui.finish();
+            app.viewer.request.as_ref().map(|r| r.path.clone())
+        }
+        let tab = app.projects[0].active_tab.unwrap();
+        app.pin_viewer_tab(1, tab);
+        app.browse("notes.md".into(), 1, None);
+        app.popup = Some(Popup::Settings);
+        assert_eq!(ctrl_w(&mut app).as_deref(), Some("notes.md"), "the file behind the popup stays");
+        assert_eq!(app.popup, None);
+        assert_eq!(ctrl_w(&mut app).as_deref(), Some("app.txt"), "the tab beside it shows");
+        app.viewer_visible = false;
+        assert_eq!(ctrl_w(&mut app).as_deref(), Some("app.txt"), "a file nobody sees");
+        app.viewer_visible = true;
+        (app.focus, app.focus_request) = (Some(ids::canvas()), None);
+        assert_eq!(ctrl_w(&mut app), None);
+        assert_eq!(app.focus_request, Some(ids::list()), "the keyboard is back in the list");
+        app.requests.clear();
+        assert_eq!(ctrl_w(&mut app), None);
+        assert!(app.requests.is_empty(), "the window stays");
     }
 
     /// Several rows picked in the file tree (#124): what a menu acts on, the paths copied, and moving them and taking

@@ -297,9 +297,9 @@ pub fn default_commands(app: &App) -> Vec<Command> {
         Command::new("view.treePlace", l("Move the File Tree: Sidebar / Tab Beside Changes", "切换文件树的位置：侧边栏 / 变更旁的标签"), Icon::Folder, View, |a| {
             a.set_tree_in_list(!a.settings.tree_in_list)
         }),
-        // No key of its own, as on the Mac (where Cmd+W closes the window); in a terminal Ctrl+W takes back a word. One
-        // can be given in Settings (#74).
-        Command::new("view.closeFile", l("Close File", "关闭文件"), Icon::Dismiss, View, |a| a.close_viewer_file()),
+        // In a terminal Ctrl+W is the program's: a shell takes back a word with it. With no file open it does nothing,
+        // rather than close the window as Cmd+W does on the Mac: here that would end DiffCode.
+        Command::new("view.closeFile", l("Close File", "关闭文件"), Icon::Dismiss, View, |a| a.close_viewer_file()).key(Char('w'), CTRL),
         // Each floor plan (#43), by name: "Layout: Terminal Right".
         Command::new("view.layout.standard", layout_title(Preset::Standard), Icon::Window, View, |a| a.set_layout(Preset::Standard)),
         Command::new("view.layout.terminalBottom", layout_title(Preset::TerminalBottom), Icon::Window, View, |a| a.set_layout(Preset::TerminalBottom)),
@@ -626,7 +626,11 @@ fn ready(app: &App, id: &str) -> bool {
         "nav.nextTab" | "nav.prevTab" => app.has_project_tabs(),
         "nav.searchProjects" => !app.projects.is_empty(),
         "nav.nextFileTab" | "nav.prevFileTab" => app.can_step_viewer_tabs(),
-        "view.closeFile" => app.viewer.request.is_some(),
+        // Not a file nobody sees.
+        "view.closeFile" => {
+            let shown = app.file_window.is_some() || (app.shown_regions().contains(&crate::layout::Region::Viewer) && !app.terminals.maximized);
+            shown && app.viewer.request.is_some()
+        }
         "view.graph" => app.available_regions().contains(&crate::layout::Region::Graph),
         "projects.expandAll" => app.can_expand_all_projects(),
         "projects.collapseAll" => app.can_collapse_all_projects(),
@@ -759,6 +763,12 @@ pub fn handle_shortcuts(app: &mut App, ui: &mut Ui) {
     }
     let list = commands(app);
     let Some(command) = list.iter().find(|c| !c.in_terminal && c.matches(key, mods)) else { return };
+    // What is in front goes first: a popup, not the file behind it.
+    if command.id == "view.closeFile" && app.popup.is_some() {
+        ui.consume();
+        app.dismiss_popup(true);
+        return;
+    }
     if !ready(app, command.id) {
         return;
     }
