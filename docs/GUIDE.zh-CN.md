@@ -514,6 +514,15 @@ DiffCode 用系统自带的 `ssh` 登录，用的是你的密钥、ssh-agent 和
 
 「用编辑器打开」和「在访达 / 资源管理器中显示」不提供，因为本机上没有这个文件夹；要用别的工具改，可以在内置终端里改。
 
+## 闪退了怎么办
+
+到 [Issues](https://github.com/ihou/DiffCode/issues) 说一声，写上版本号、当时点了哪里，再附上崩溃记录，这样最快能找到原因：
+
+- **Windows / Linux**：设置文件夹里的 `crash.log`，Windows 是 `%APPDATA%\DiffCode\crash.log`，Linux 是 `~/.config/DiffCode/crash.log`。里面是时间、版本和出错的位置，偶尔会带上出错的那一行文字。没有这个文件时，Windows 上看「事件查看器 → Windows 日志 → 应用程序」里提到 `DiffCode.exe` 的那条。
+- **Mac**：「控制台 → 崩溃报告」里 `DiffCode` 开头的那份。
+
+这些记录只存在你的电脑上，DiffCode 不会上传。贴出来之前可以看一眼，删掉不想公开的路径和文字。
+
 ## 构建与运行
 
 ```bash

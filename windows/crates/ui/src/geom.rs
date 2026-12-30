@@ -142,25 +142,25 @@ impl Rect {
 
     /// Cuts a strip of width `w` off the left; returns (strip, rest).
     pub fn split_left(&self, w: f32) -> (Rect, Rect) {
-        let w = w.clamp(0.0, self.w);
+        let w = w.clamp(0.0, self.w.max(0.0));
         (Rect::new(self.x, self.y, w, self.h), Rect::new(self.x + w, self.y, self.w - w, self.h))
     }
 
     /// Cuts a strip of width `w` off the right; returns (rest, strip).
     pub fn split_right(&self, w: f32) -> (Rect, Rect) {
-        let w = w.clamp(0.0, self.w);
+        let w = w.clamp(0.0, self.w.max(0.0));
         (Rect::new(self.x, self.y, self.w - w, self.h), Rect::new(self.right() - w, self.y, w, self.h))
     }
 
     /// Cuts a strip of height `h` off the top; returns (strip, rest).
     pub fn split_top(&self, h: f32) -> (Rect, Rect) {
-        let h = h.clamp(0.0, self.h);
+        let h = h.clamp(0.0, self.h.max(0.0));
         (Rect::new(self.x, self.y, self.w, h), Rect::new(self.x, self.y + h, self.w, self.h - h))
     }
 
     /// Cuts a strip of height `h` off the bottom; returns (rest, strip).
     pub fn split_bottom(&self, h: f32) -> (Rect, Rect) {
-        let h = h.clamp(0.0, self.h);
+        let h = h.clamp(0.0, self.h.max(0.0));
         (Rect::new(self.x, self.y, self.w, self.h - h), Rect::new(self.x, self.bottom() - h, self.w, h))
     }
 
@@ -288,6 +288,9 @@ mod tests {
         let (l, rest) = r.split_left(30.0);
         assert_eq!(l, Rect::new(0.0, 0.0, 30.0, 50.0));
         assert_eq!(rest, Rect::new(30.0, 0.0, 70.0, 50.0));
+        // Nothing to cut from, as in a window dragged very small: no strip, and no crash.
+        let none = Rect::new(5.0, 5.0, -3.0, -2.0);
+        assert_eq!((none.split_left(9.0).0.w, none.split_right(9.0).1.w, none.split_top(9.0).0.h, none.split_bottom(9.0).1.h), (0.0, 0.0, 0.0, 0.0));
         let popup = Rect::new(90.0, 40.0, 30.0, 30.0).clamped_into(&r);
         assert_eq!(popup, Rect::new(70.0, 20.0, 30.0, 30.0));
         let c = Color::hexa(0xFFFFFF, 0.5).over(Color::hex(0x000000));
