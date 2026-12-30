@@ -62,6 +62,13 @@ ChangesEnvironment=PathAdded
 ChangesAssociations=yes
 CloseApplications=yes
 RestartApplications=no
+; Setup starts DiffCode at the end, and what Setup starts inherits this protection of its own: DiffCode and every terminal in
+; it then could not follow links between folders, which Scoop's programs are found by (#220). It guards an elevated Setup that
+; writes where others can put links; this one writes into the user's own folders, or into Program Files for everyone. Known
+; from Inno Setup 6.7 on.
+#if Ver >= EncodeVer(6, 7, 0)
+RedirectionGuard=no
+#endif
 SetupIconFile=..\crates\app\res\DiffCode.ico
 UninstallDisplayIcon={app}\DiffCode.exe
 UninstallDisplayName=DiffCode
