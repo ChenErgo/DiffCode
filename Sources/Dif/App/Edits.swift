@@ -706,6 +706,7 @@ extension AppStore {
             // The tabs of what moved follow it (#120), and the marks (#221).
             project.moveTabs(moved)
             self.moveMarks(in: project, moved)
+            self.moveLineMarks(in: project, moved)
             if project.followsList, let path = project.browsedPath ?? shown, let now = moved(path) {
                 self.browse(now, in: project, line: nil)
             } else if !project.followsList, project.id == self.selectedProjectID {

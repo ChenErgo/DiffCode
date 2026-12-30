@@ -374,6 +374,24 @@ extension AppStore {
                 guard let self, self.viewer.markdownMode != nil else { return }
                 self.present(.outline)
             },
+            // #221. The IDE's keys for bookmarks; a terminal program's while one has the keyboard, like F4.
+            AppCommand(id: "nav.markLine", title: L("Flag or Unflag Line", "标记 / 取消标记这一行"), symbol: "flag", group: .navigate,
+                       key: KeyLabel.function(3), separatorBefore: true,
+                       isEnabled: { [weak self] in self?.terminals.focusedID == nil && self?.canMarkCurrentLine == true }) { [weak self] in
+                self?.toggleMarkOfCurrentLine()
+            },
+            AppCommand(id: "nav.nextMark", title: L("Next Flagged Line", "下一处标记"), symbol: "arrow.down", group: .navigate,
+                       key: KeyLabel.function(3), modifiers: .option, isEnabled: { [weak self] in self?.hasLineMarks == true }) { [weak self] in
+                self?.stepLineMark(1)
+            },
+            AppCommand(id: "nav.prevMark", title: L("Previous Flagged Line", "上一处标记"), symbol: "arrow.up", group: .navigate,
+                       key: KeyLabel.function(3), modifiers: [.option, .shift], isEnabled: { [weak self] in self?.hasLineMarks == true }) { [weak self] in
+                self?.stepLineMark(-1)
+            },
+            AppCommand(id: "nav.marks", title: L("All Flags…", "所有标记…"), symbol: "list.bullet", group: .navigate,
+                       key: KeyLabel.function(3), modifiers: .command, isEnabled: { [weak self] in self?.hasMarks == true }) { [weak self] in
+                self?.present(.marks)
+            },
             AppCommand(id: "nav.nextDiff", title: L("Next Difference", "下一处差异"), symbol: "arrow.down", group: .navigate,
                        key: KeyLabel.function(7), separatorBefore: true) { viewer.stepDifference(1) },
             AppCommand(id: "nav.prevDiff", title: L("Previous Difference", "上一处差异"), symbol: "arrow.up", group: .navigate,

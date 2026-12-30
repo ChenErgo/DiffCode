@@ -37,6 +37,7 @@ struct PopupLayer: View {
                     case .findInPath: FindInPathView().frame(maxWidth: UI.s(900), maxHeight: 640)
                     case .goToLine: GoToLineView().frame(maxWidth: UI.s(320))
                     case .outline: OutlineView().frame(maxWidth: UI.s(480))
+                    case .marks: MarksView().frame(maxWidth: UI.s(680))
                     case .keymap: KeymapView().frame(maxWidth: UI.s(720))
                     case .settings: SettingsView().frame(maxWidth: UI.s(660))
                     case .gitGraph, .dialog: EmptyView()
@@ -280,7 +281,7 @@ private struct ScopeTab: View {
     }
 }
 
-private struct Hint: View {
+struct Hint: View {
     var keys: String
     var text: String
 

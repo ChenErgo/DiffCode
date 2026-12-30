@@ -31,6 +31,7 @@ pub mod keymap;
 pub mod launch;
 pub mod layout_actions;
 pub mod line_endings;
+pub mod line_marks;
 pub mod listing;
 pub mod partial;
 pub mod patch_actions;
@@ -108,6 +109,8 @@ pub enum Popup {
     GoToLine,
     /// The headings of the Markdown file on screen (#42).
     Outline,
+    /// Every marked file and line of the project (#221).
+    Marks,
     Keymap,
     Settings,
     /// Branches and the commit graph, dropped down from the branch button.
@@ -463,6 +466,9 @@ pub struct App {
     started: bool,
     pub go_to_line: crate::text_field::TextField,
     pub outline: OutlinePopup,
+    pub marks: line_marks::MarksPopup,
+    /// Marked lines (#221) went along with typing: they are saved with the file.
+    line_marks_unsaved: bool,
     /// What fetches pictures on the web for Markdown pages, asked of the platform the first time it is needed.
     picture_fetcher: Option<Option<crate::platform::HttpBytes>>,
     /// What asks GitHub for authors' pictures (#82), and what to wake when one arrives; set at the first frame.
@@ -630,6 +636,8 @@ impl App {
             started: false,
             go_to_line: Default::default(),
             outline: Default::default(),
+            marks: Default::default(),
+            line_marks_unsaved: false,
             picture_fetcher: None,
             avatar_web: None,
             ai_web: None,
@@ -1029,8 +1037,13 @@ impl App {
                     self.say_there_is_no_more(delta);
                 }
             }
-            ViewerEvent::DocumentChanged => self.viewer_document_changed(),
+            ViewerEvent::DocumentChanged => {
+                self.document_took_marks();
+                self.viewer_document_changed();
+            }
+            ViewerEvent::MarkGone(asked) => self.say_mark_is_gone(asked),
             ViewerEvent::FileWritten(root) => {
+                self.save_line_marks();
                 // A save shows in the Changes list straight away, without waiting for the file watcher.
                 if let Some(p) = self.projects.iter_mut().find(|p| p.url == root) {
                     p.refresh();
@@ -1058,6 +1071,7 @@ impl App {
             }
             ViewerEvent::MarkdownMenu { at, link } => {
                 self.context_hunk = None;
+                self.viewer.canvas.context_mark_line = None;
                 let items = self.markdown_context_menu(link);
                 if !items.is_empty() {
                     self.menu = Some(Menu::new(at, items));
@@ -3353,6 +3367,9 @@ impl App {
                     items.push(MenuItem::separator());
                 }
             } else if copiable.is_some() {
+                items.push(MenuItem::separator());
+            }
+            if self.add_line_mark_items(items) {
                 items.push(MenuItem::separator());
             }
             self.add_history_items(items, id);

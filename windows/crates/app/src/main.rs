@@ -917,6 +917,7 @@ fn render_app(args: &[String], out: &str, dark: bool) {
         Some("find") => app.show_find_in_path(),
         Some("keymap") => app.present(Popup::Keymap),
         Some("settings") => app.present(Popup::Settings),
+        Some("marks") => app.show_marks(),
         Some("update") => app.show_update_dialog(),
         Some("graph") => app.toggle_git_graph(),
         // The bubble at the button of a feature, whatever keeps it away.

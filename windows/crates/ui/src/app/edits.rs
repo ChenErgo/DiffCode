@@ -654,6 +654,7 @@ impl App {
                 })
             };
             app.move_marks(id, moved);
+            app.move_line_marks(id, moved);
             let Some(p) = app.project_mut(id) else { return };
             p.tree_expanded = p.tree_expanded.iter().map(|e| moved(e).unwrap_or_else(|| e.clone())).collect::<HashSet<_>>().into();
             for m in &moves {
