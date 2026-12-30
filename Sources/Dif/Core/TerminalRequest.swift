@@ -10,6 +10,8 @@ struct TerminalRequest: Equatable {
     var command: String
     /// The tab's name; nil for the shell's own.
     var title: String?
+    /// Close the tab once the command is over instead of leaving the user's shell in it (DC-TERM-CLOSE-1230).
+    var closeOnExit: Bool = false
 
     /// A command longer than this is refused: one line typed at a prompt, not a script.
     static let longestCommand = 64 * 1024
@@ -35,9 +37,12 @@ struct TerminalRequest: Equatable {
         }
     }
 
-    /// The fields as the command leaves them: folder, command, title, the three separated by NULs.
-    static func body(directory: String, command: String, title: String) -> Data {
-        Data((directory + "\0" + command + "\0" + title).utf8)
+    /// The fields as the command leaves them: folder, command, title, the three separated by NULs; a fourth field `1`
+    /// asks for the tab to close once the command is over (DC-TERM-CLOSE-1230). A request of three fields is read as
+    /// before, leaving the tab open.
+    static func body(directory: String, command: String, title: String, closeOnExit: Bool = false) -> Data {
+        let fields = [directory, command, title] + (closeOnExit ? ["1"] : [])
+        return Data(fields.joined(separator: "\0").utf8)
     }
 
     /// Reads the request in `data`: a folder that is there, a command that is not blank and not too long, and a title
@@ -45,7 +50,13 @@ struct TerminalRequest: Equatable {
     static func parse(_ data: Data, isDirectory: (String) -> Bool = TerminalRequest.isDirectory) -> Result<TerminalRequest, Problem> {
         guard let said = String(data: data, encoding: .utf8) else { return .failure(.malformed) }
         let fields = said.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
-        guard fields.count == 3 else { return .failure(.malformed) }
+        guard fields.count == 3 || fields.count == 4 else { return .failure(.malformed) }
+        let closeOnExit: Bool
+        switch fields.count == 4 ? fields[3] : "0" {
+        case "0": closeOnExit = false
+        case "1": closeOnExit = true
+        default: return .failure(.malformed)
+        }
         let folder = fields[0], command = fields[1], title = fields[2]
         guard folder.hasPrefix("/") else { return .failure(.malformed) }
         guard isDirectory(folder) else { return .failure(.directoryNotFound(folder)) }
@@ -54,7 +65,7 @@ struct TerminalRequest: Equatable {
         let name = title.trimmingCharacters(in: .whitespaces)
         guard name.isEmpty || isValidTitle(name) else { return .failure(.invalidTitle) }
         return .success(TerminalRequest(directory: URL(fileURLWithPath: folder, isDirectory: true), command: command,
-                                        title: name.isEmpty ? nil : name))
+                                        title: name.isEmpty ? nil : name, closeOnExit: closeOnExit))
     }
 
     /// One line, no control characters, not longer than a tab's name may be.

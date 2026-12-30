@@ -778,6 +778,9 @@ struct TerminalStart {
     var name: String?
     /// Which script it is: run again, it takes the tab of a run that is over (#153).
     var script: String?
+    /// Close the tab when the command is over instead of leaving the user's shell in it (DC-TERM-CLOSE-1230): `line`
+    /// then ends with the command's own exit and starts no shell.
+    var closeOnExit: Bool = false
 }
 
 /// Whether a program is at work, told from what it prints: an agent waiting for its next task keeps running, but goes

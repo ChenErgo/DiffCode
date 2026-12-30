@@ -185,8 +185,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let owner = TerminalRequest.resolvedOwner(of: request.directory, among: projects.map { (id: $0.id, folder: $0.url) },
                                                   groups: groups, current: store.currentProject?.id)
-        let start = TerminalStart(line: ScriptCommand.localLine(command: request.command, shell: Shell.launch(store.settings.terminalShell)),
-                                  banner: "$ " + request.command, name: request.title, script: nil)
+        let start = TerminalStart(line: ScriptCommand.localLine(command: request.command, shell: Shell.launch(store.settings.terminalShell),
+                                                                closeOnExit: request.closeOnExit),
+                                  banner: "$ " + request.command, name: request.title, script: nil,
+                                  closeOnExit: request.closeOnExit)
         let opened: TerminalSession?
         if let project = owner.flatMap({ store.project($0) }) {
             if project.id != store.selectedProjectID { store.select(project) }

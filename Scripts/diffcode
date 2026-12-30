@@ -6,9 +6,10 @@
 # diffcode a b: compares two files, or two folders. A file can be on a server reached over SSH, written as for scp:
 # me@server:/etc/nginx/nginx.conf. For the same path on another server its name is enough: diffcode web1:/etc/hosts web2:
 #
-# diffcode terminal [--cwd <folder>] [--title <title>] -- <command...>: opens a new terminal tab in DiffCode's main
-# window, in <folder> (the current folder by default), selects it and runs <command> there as if typed at the prompt.
-# Words after -- are joined into one command line; pass one quoted string to keep the command exactly as written.
+# diffcode terminal [--cwd <folder>] [--title <title>] [--close] -- <command...>: opens a new terminal tab in
+# DiffCode's main window, in <folder> (the current folder by default), selects it and runs <command> there as if typed
+# at the prompt. Words after -- are joined into one command line; pass one quoted string to keep the command exactly as
+# written. With --close the tab closes by itself when the command is over, whatever its exit status.
 #
 # Installed from DiffCode's Settings as a link in /usr/local/bin to this copy inside the app. What to open goes to the
 # app through a request file in the user's temporary folder and a diffcode:// link naming it, so a link alone, from
@@ -18,11 +19,13 @@ set -eu
 usage="usage: diffcode [folder]
        diffcode file-a file-b      (a file can be on a server: me@server:/etc/hosts)
        diffcode folder-a folder-b
-       diffcode terminal [--cwd <folder>] [--title <title>] -- <command...>"
-terminal_usage="usage: diffcode terminal [--cwd <folder>] [--title <title>] -- <command...>
+       diffcode terminal [--cwd <folder>] [--title <title>] [--close] -- <command...>"
+terminal_usage="usage: diffcode terminal [--cwd <folder>] [--title <title>] [--close] -- <command...>
        Opens a new terminal tab in DiffCode's main window, in <folder> (the current folder by default),
        selects it, brings the window forward and runs <command> in its shell as if typed at the prompt.
-       Words after -- are joined with spaces into one command line; pass one quoted string to keep the command."
+       Words after -- are joined with spaces into one command line; pass one quoted string to keep the command.
+       --close closes the tab by itself once the command is over, whether it succeeded or not; without
+       it the tab stays open at the user's shell."
 
 fail() {
     echo "diffcode: $1" >&2
@@ -44,7 +47,7 @@ request() {
 # A new terminal tab in the main window running a command (DC-TABAPI-1230).
 if [ "${1:-}" = "terminal" ]; then
     shift
-    cwd="" title="" command="" have_command=0
+    cwd="" title="" command="" close=0 have_command=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --cwd)
@@ -63,6 +66,10 @@ if [ "${1:-}" = "terminal" ]; then
                 ;;
             --title=*)
                 title=${1#--title=}
+                shift
+                ;;
+            --close)
+                close=1
                 shift
                 ;;
             -h|--help)
@@ -97,7 +104,11 @@ if [ "${1:-}" = "terminal" ]; then
     [ -n "$cwd" ] || cwd=$PWD
     [ -d "$cwd" ] || fail "terminal: no such folder: $cwd"
     cwd=$(cd -- "$cwd" && pwd -P)
-    printf '%s\0%s\0%s' "$cwd" "$command" "$title" | request terminal
+    if [ "$close" = 1 ]; then
+        printf '%s\0%s\0%s\0%s' "$cwd" "$command" "$title" 1 | request terminal
+    else
+        printf '%s\0%s\0%s' "$cwd" "$command" "$title" | request terminal
+    fi
     exit
 fi
 
