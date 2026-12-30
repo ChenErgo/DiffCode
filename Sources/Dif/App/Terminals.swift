@@ -345,6 +345,8 @@ final class DifTerminalView: TerminalView, @preconcurrency TerminalViewDelegate 
     // With a layer of our own, AppKit no longer turns view invalidation into layer invalidation; do it here.
     override func setNeedsDisplay(_ invalidRect: NSRect) {
         super.setNeedsDisplay(invalidRect)
+        // The cursor may have moved with the program's output: the composition follows it.
+        if marked.hasText { updateMarkedOverlay() }
         guard let layer else { return }
         let dirty = invalidRect.insetBy(dx: -1, dy: -1).intersection(bounds)
         // SwiftTerm sometimes passes its frame (superview coordinates) to mean "everything".
@@ -398,11 +400,23 @@ final class DifTerminalView: TerminalView, @preconcurrency TerminalViewDelegate 
                 return nil
             }
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, event.window === self.window, self.window?.firstResponder === self,
-                      let bytes = Self.modifiedKey(event.charactersIgnoringModifiers, flags: event.modifierFlags,
-                                                   optionAsMeta: self.optionAsMetaKey) else { return event }
-                self.send(bytes)
-                return nil
+                guard let self, event.window === self.window, self.window?.firstResponder === self else { return event }
+                switch Self.monitoredKey(event.charactersIgnoringModifiers, flags: event.modifierFlags, keyCode: event.keyCode,
+                                         optionAsMeta: self.optionAsMetaKey, isComposing: self.hasMarkedText()) {
+                case .pass:
+                    return event
+                case .compose:
+                    self.interpretKeyEvents([event])
+                    return nil
+                case .cancelComposition:
+                    self.clearMarkedText()
+                    return nil
+                case .send(let bytes):
+                    // An input method that takes the key has already typed it; it does not go to the program as well.
+                    if let context = NSTextInputContext.current, context.handleEvent(event) { return nil }
+                    self.send(bytes)
+                    return nil
+                }
             }
             linkMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .flagsChanged, .leftMouseDown,
                                                                       .leftMouseDragged, .leftMouseUp]) { [weak self] event in
@@ -415,6 +429,106 @@ final class DifTerminalView: TerminalView, @preconcurrency TerminalViewDelegate 
             linkMonitor = nil
             showLink(nil)
         }
+    }
+
+    // MARK: Input method
+
+    /// The text an input method is composing, shown at the cursor until it is committed or cancelled.
+    private var marked = TerminalMarkedText()
+    private var markedOverlay: TerminalMarkedTextOverlay?
+
+    /// Whether an input method is composing at the cursor. SwiftTerm 1.11.2 leaves the marked text methods empty,
+    /// so the view tracks it itself and draws the composition.
+    override func hasMarkedText() -> Bool { marked.hasText }
+
+    override func markedRange() -> NSRange { marked.markedRange }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        marked.setText(TerminalMarkedText.plainText(string), selectedRange: selectedRange)
+        updateMarkedOverlay()
+    }
+
+    override func unmarkText() {
+        clearMarkedText()
+    }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        clearMarkedText()
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    /// What the key monitor does with a key that reached this terminal. SwiftTerm's `keyDown` cannot be overridden
+    /// from outside it, so the monitor decides here instead.
+    enum MonitoredKey: Equatable {
+        /// Not the monitor's: on to SwiftTerm.
+        case pass
+        /// Goes to the input method composing at the cursor.
+        case compose
+        /// Escape while composing: cancels the composition, writing nothing to the program.
+        case cancelComposition
+        /// The bytes to send to the program.
+        case send([UInt8])
+    }
+
+    private static let escapeKeyCode: UInt16 = 53
+
+    static func monitoredKey(_ characters: String?, flags: NSEvent.ModifierFlags, keyCode: UInt16,
+                             optionAsMeta: Bool, isComposing: Bool) -> MonitoredKey {
+        if isComposing {
+            // While an input method is composing, every key belongs to it (candidates, cancelling, moving inside
+            // the composition), not to the terminal's own Option and Ctrl shortcuts; ⌘ shortcuts still go past.
+            if flags.contains(.command) { return .pass }
+            if keyCode == escapeKeyCode, flags.intersection([.command, .option, .control]).isEmpty {
+                return .cancelComposition
+            }
+            return .compose
+        }
+        guard let bytes = modifiedKey(characters, flags: flags, optionAsMeta: optionAsMeta) else { return .pass }
+        return .send(bytes)
+    }
+
+    private func updateMarkedOverlay() {
+        guard marked.hasText, let origin = markedTextOrigin() else {
+            if let overlay = markedOverlay {
+                overlay.removeFromSuperview()
+                markedOverlay = nil
+            }
+            return
+        }
+        let overlay = markedOverlay ?? TerminalMarkedTextOverlay(frame: bounds)
+        if markedOverlay == nil {
+            overlay.autoresizingMask = [.width, .height]
+            addSubview(overlay)
+            markedOverlay = overlay
+        }
+        overlay.frame = bounds
+        overlay.origin = origin
+        overlay.font = font
+        overlay.color = nativeForegroundColor
+        overlay.text = marked.text
+    }
+
+    /// Where the cursor's cell starts in the view: SwiftTerm's own caret when it is shown, else the grid computed
+    /// from the cursor's position. nil when the cursor is off screen.
+    private func markedTextOrigin() -> CGPoint? {
+        if let caret = subviews.first(where: { String(describing: type(of: $0)) == "CaretView" }) {
+            return caret.frame.origin
+        }
+        let terminal = getTerminal()
+        return Self.cellOrigin(column: terminal.buffer.x, row: terminal.buffer.y, cell: cellSize,
+                               boundsHeight: bounds.height, rows: terminal.rows)
+    }
+
+    /// The bottom-left corner of a cell of the terminal grid, as the view draws it; nil for a row off screen.
+    static func cellOrigin(column: Int, row: Int, cell: CGSize, boundsHeight: CGFloat, rows: Int) -> CGPoint? {
+        guard row >= 0, row < rows, column >= 0, cell.width > 0, cell.height > 0 else { return nil }
+        return CGPoint(x: CGFloat(column) * cell.width, y: boundsHeight - CGFloat(row + 1) * cell.height)
+    }
+
+    private func clearMarkedText() {
+        guard marked.hasText else { return }
+        marked.clear()
+        updateMarkedOverlay()
     }
 
     // MARK: Links (#106)
@@ -1931,5 +2045,80 @@ final class TerminalLinkOverlay: NSView {
 
     override func resetCursorRects() {
         for rect in rects { addCursorRect(rect, cursor: .pointingHand) }
+    }
+}
+
+/// The text an input method is composing (marked text) for the terminal, and the selection the input method keeps
+/// inside it. SwiftTerm 1.11.2 does not track marked text at all, so the terminal view keeps it here and draws it
+/// at the cursor until the input method commits or cancels it. Nothing is sent to the program before it is committed.
+struct TerminalMarkedText: Equatable {
+    private(set) var text = ""
+    private(set) var selectedRange = NSRange(location: 0, length: 0)
+
+    var hasText: Bool { !text.isEmpty }
+
+    /// The range of the marked text: none (`NSNotFound`) when nothing is being composed.
+    var markedRange: NSRange {
+        hasText ? NSRange(location: 0, length: text.utf16.count) : NSRange(location: NSNotFound, length: 0)
+    }
+
+    /// What the input method handed over, as plain text: an attributed string, a string, or nothing else.
+    static func plainText(_ value: Any) -> String {
+        if let attributed = value as? NSAttributedString { return attributed.string }
+        if let string = value as? String { return string }
+        if let string = value as? NSString { return string as String }
+        return ""
+    }
+
+    mutating func setText(_ text: String, selectedRange: NSRange) {
+        guard !text.isEmpty else {
+            clear()
+            return
+        }
+        self.text = text
+        let length = text.utf16.count
+        let location = selectedRange.location == NSNotFound ? length : min(max(0, selectedRange.location), length)
+        let selectedLength = min(max(0, selectedRange.length), length - location)
+        self.selectedRange = NSRange(location: location, length: selectedLength)
+    }
+
+    mutating func clear() {
+        text = ""
+        selectedRange = NSRange(location: 0, length: 0)
+    }
+}
+
+/// The composition under the cursor, underlined, until it is committed or cancelled. Clicks go through to the
+/// terminal.
+final class TerminalMarkedTextOverlay: NSView {
+    var text = "" {
+        didSet { if text != oldValue { needsDisplay = true } }
+    }
+    /// The bottom-left corner of the cursor's cell, in the overlay's coordinates.
+    var origin: CGPoint = .zero {
+        didSet { if origin != oldValue { needsDisplay = true } }
+    }
+    var font: NSFont = .monospacedSystemFont(ofSize: 13, weight: .regular) {
+        didSet { needsDisplay = true }
+    }
+    var color: NSColor = .textColor {
+        didSet { needsDisplay = true }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard !text.isEmpty else { return }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+            .underlineColor: color,
+        ]
+        let string = NSAttributedString(string: text, attributes: attributes)
+        let size = string.size()
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let y = origin.y + max(0, (lineHeight - size.height) / 2)
+        string.draw(at: NSPoint(x: origin.x, y: y))
     }
 }
