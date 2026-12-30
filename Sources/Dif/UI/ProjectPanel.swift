@@ -2091,7 +2091,8 @@ private struct CommitDetail: View {
                          menu: { row in
                              guard let file = row.file, let commit = project.selectedCommit else { return nil }
                              return store.commitFileMenu(file, in: commit, project: project)
-                         }) { row, _, _ in
+                         },
+                         dragURLs: { row in project.commitURLs(of: row.id) }) { row, _, _ in
                 ChangeRowView(row: row, directoriesFrom: store.settings.flatList ? from : nil) { toggle(row) }
             }
     }

@@ -693,7 +693,8 @@ private struct CommitDetailsPane: View {
                              }
                          },
                          onClick: { row in if !docked, let file = row.file { open(file) } },
-                         onDoubleClick: { row in if row.file == nil { model.toggle(row) } }) { row, _, _ in
+                         onDoubleClick: { row in if row.file == nil { model.toggle(row) } },
+                         dragURLs: { row in store.graphURLs(of: row.id, in: details) }) { row, _, _ in
                 ChangeRowView(row: row, directoriesFrom: store.settings.flatList ? "" : nil) { model.toggle(row) }
                     .help(row.file == nil ? "" : docked ? L("Show the diff", "查看差异") : L("Show the diff in the Log", "在「历史」中查看差异"))
             }
