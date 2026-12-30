@@ -1174,9 +1174,9 @@ final class TerminalManager {
     var focusedID: UUID?
     /// The tab picked last, in the list or by typing in it.
     private(set) var selectedID: TerminalTab.ID?
-    /// The project that was current when a tab of no project was picked: outside the maximized panel, that tab shows
-    /// while this project is current.
-    private var homeTabProjectID: UUID?
+    /// The project that was current when a tab of no project was picked (or opened, DC-TERM-TABFIX-1230): outside the
+    /// maximized panel, that tab belongs to and shows in this project.
+    private(set) var homeTabProjectID: UUID?
     /// While the panel grows to fill the window or shrinks back, a picture of it does the moving (#?): the real panel
     /// is already where it ends up, out of sight, so its terminal is resized once and nothing it shows lags behind.
     private(set) var still: Still?
@@ -1252,8 +1252,21 @@ final class TerminalManager {
     func shownTab(in project: Project?) -> TerminalTab? {
         let picked = selectedID.flatMap(tab)
         if isMaximized { return picked ?? tabs.first }
-        if let picked, let owner = picked.projectID ?? homeTabProjectID, owner == project?.id { return picked }
+        if let picked, belongs(picked, to: project?.id) { return picked }
         return project.flatMap { activeTab(for: $0) }
+    }
+
+    /// Whether a tab belongs to a project: its own, or a tab of no project pinned to it (a tab of no project pinned to
+    /// no project belongs everywhere, as home tabs did before).
+    private func belongs(_ tab: TerminalTab, to projectID: UUID?) -> Bool {
+        if let own = tab.projectID { return own == projectID }
+        guard let home = homeTabProjectID else { return true }
+        return home == projectID
+    }
+
+    /// The tabs of no project that belong to a project.
+    private func homeTabs(for projectID: UUID) -> [TerminalTab] {
+        openTabs.filter { $0.projectID == nil && belongs($0, to: projectID) }
     }
 
     /// The terminal of the tab that shows; of several panes, the one used last.
@@ -1278,7 +1291,7 @@ final class TerminalManager {
         guard !openTabs.isEmpty else { return false }
         if listsEveryTab { return true }
         guard let current = store?.currentProject?.id else { return false }
-        return openTabs.count { $0.projectID == current } > 1
+        return openTabs.count { $0.projectID == current || ($0.projectID == nil && belongs($0, to: current)) } > 1
     }
 
     /// The terminal that commands act on in a project: the focused one, else the one last used there.
@@ -1287,10 +1300,16 @@ final class TerminalManager {
     }
 
     private func activeTab(for project: Project) -> TerminalTab? {
-        if let focused, focused.projectID == project.id, let tab = tab(of: focused) { return tab }
+        if let focused, let tab = tab(of: focused), belongs(tab, to: project.id) { return tab }
         let own = openTabs.filter { $0.projectID == project.id }
         if let id = lastActive[project.id], let tab = own.first(where: { $0.id == id }) { return tab }
-        return own.last
+        if let last = own.last { return last }
+        // No tab of its own (or they are all closed, DC-TERM-TABFIX-1230): the tabs of no project pinned to it, so the
+        // panel keeps showing them instead of going empty.
+        let home = homeTabs(for: project.id)
+        if let id = lastActive[project.id], let tab = home.first(where: { $0.id == id }) { return tab }
+        if let last = home.last { return last }
+        return nil
     }
 
     // MARK: Window
@@ -1321,8 +1340,11 @@ final class TerminalManager {
         if selectedID != openTabs[index].id { selectedID = openTabs[index].id }
         if let project = session.projectID {
             lastActive[project] = openTabs[index].id
-        } else if !isMaximized, homeTabProjectID != store?.currentProject?.id {
-            homeTabProjectID = store?.currentProject?.id
+        } else {
+            if !isMaximized, homeTabProjectID != store?.currentProject?.id {
+                homeTabProjectID = store?.currentProject?.id
+            }
+            if let home = homeTabProjectID { lastActive[home] = openTabs[index].id }
         }
     }
 
@@ -1534,7 +1556,10 @@ final class TerminalManager {
             last = tab
             if saved.active { active = tab }
         }
-        for saved in home { _ = reopen(saved, projectID: nil, fallback: URL(fileURLWithPath: NSHomeDirectory())) }
+        for saved in home {
+            _ = reopen(saved, projectID: nil, fallback: URL(fileURLWithPath: NSHomeDirectory()))
+        }
+        if !home.isEmpty { homeTabProjectID = project.id }
         if let shown = active ?? last {
             lastActive[project.id] = shown.id
             selectedID = shown.id
@@ -1636,6 +1661,9 @@ final class TerminalManager {
         guard AppEnvironment.hasTerminal else { return nil }
         // The project's tabs from last time come first, as they were (#88).
         if let projectID, let project = store?.project(projectID) { restoreTabs(for: project) }
+        // A tab of no project belongs to the project on screen (DC-TERM-TABFIX-1230): it stays in the panel when the
+        // project's own tabs are closed.
+        if projectID == nil { homeTabProjectID = store?.currentProject?.id }
         let session = makeSession(projectID: projectID, directory: directory, start: start)
         openTabs.append(TerminalTab(projectID: projectID, panes: .pane(session.id), active: session.id))
         isVisible = true
@@ -1678,7 +1706,11 @@ final class TerminalManager {
     func focus(_ session: TerminalSession) {
         picked(session)
         if let window = session.view.window {
-            window.makeFirstResponder(session.view)
+            if window.makeFirstResponder(session.view) {
+                session.wantsFocus = false
+            } else {
+                session.wantsFocus = true // its container takes focus when it is laid out
+            }
         } else {
             session.wantsFocus = true // its container takes focus when SwiftUI mounts it
         }
@@ -1962,6 +1994,7 @@ final class TerminalManager {
         openTabs.removeAll { $0.id == tab.id }
         sessions.removeAll { tab.panes.contains($0.id) }
         if let project = tab.projectID, lastActive[project] == tab.id { lastActive[project] = nil }
+        if tab.projectID == nil, !openTabs.contains(where: { $0.projectID == nil }) { homeTabProjectID = nil }
         if selectedID == tab.id { selectedID = nil }
         tabsChanged()
         guard let store else { return }
@@ -2001,6 +2034,7 @@ final class TerminalManager {
         sessions(for: project).forEach { $0.terminate() }
         openTabs.removeAll { $0.projectID == project.id }
         sessions.removeAll { $0.projectID == project.id }
+        if !openTabs.contains(where: { $0.projectID == nil }) { homeTabProjectID = nil }
         if let id = selectedID, tab(id) == nil { selectedID = nil }
         lastActive[project.id] = nil
         tabsChanged()

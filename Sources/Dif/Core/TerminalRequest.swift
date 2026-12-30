@@ -74,12 +74,40 @@ struct TerminalRequest: Equatable {
         let path = directory.standardizedFileURL.path
         var best: (id: ID, depth: Int)?
         for project in projects {
-            var root = project.folder.standardizedFileURL.path
-            if root.count > 1, root.hasSuffix("/") { root.removeLast() }
-            let holds = path == root || (root == "/" ? path.hasPrefix("/") : path.hasPrefix(root + "/"))
-            guard holds, best == nil || root.count > best!.depth else { continue }
+            let root = normalized(project.folder)
+            guard holds(path, under: root), best == nil || root.count > best!.depth else { continue }
             best = (project.id, root.count)
         }
         return best?.id
+    }
+
+    /// Which project a folder of no project goes to (DC-TERM-TABFIX-1230): the deepest registered project holding it;
+    /// else, when a folder of a group of projects (or a workspace folder) holds it, the project on screen when that one
+    /// belongs to the group, else the group's last project; nil when nothing holds it.
+    static func resolvedOwner<ID: Hashable>(of directory: URL, among projects: [(id: ID, folder: URL)],
+                                            groups: [(folder: URL, members: [ID])] = [], current: ID? = nil) -> ID? {
+        if let owner = owner(of: directory, among: projects) { return owner }
+        let path = directory.standardizedFileURL.path
+        var best: (members: [ID], depth: Int)?
+        for group in groups where !group.members.isEmpty {
+            let root = normalized(group.folder)
+            guard holds(path, under: root), best == nil || root.count > best!.depth else { continue }
+            best = (group.members, root.count)
+        }
+        guard let members = best?.members else { return nil }
+        if let current, members.contains(current) { return current }
+        return members.last
+    }
+
+    /// The folder's path with a trailing slash dropped (but for the root), as a plain string.
+    private static func normalized(_ folder: URL) -> String {
+        var root = folder.standardizedFileURL.path
+        if root.count > 1, root.hasSuffix("/") { root.removeLast() }
+        return root
+    }
+
+    /// Whether `path` is `root` or lies inside it.
+    private static func holds(_ path: String, under root: String) -> Bool {
+        path == root || (root == "/" ? path.hasPrefix("/") : path.hasPrefix(root + "/"))
     }
 }

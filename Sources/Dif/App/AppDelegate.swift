@@ -167,7 +167,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// `diffcode terminal` (DC-TABAPI-1230): a new terminal tab in the main window, in the request's folder, with the
-    /// command typed at its shell's prompt as if the user had typed it. The window comes forward with the tab selected.
+    /// command typed at its shell's prompt as if the user had typed it. The window comes forward with the tab selected
+    /// (DC-TERM-TABFIX-1230): the deepest project or group folder holding the request's folder gets it, else the tab
+    /// belongs to the project on screen.
     func openTerminal(_ request: TerminalRequest) {
         guard AppEnvironment.hasTerminal, TerminalRequest.isDirectory(request.directory.path) else { return }
         if !launched {
@@ -177,14 +179,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         showMainWindow()
         let store = mainStore
         let projects = store.projects.filter { !$0.needsAccess && !$0.isRemote }
-        let owner = TerminalRequest.owner(of: request.directory, among: projects.map { (id: $0.id, folder: $0.url) })
+        let groups = store.projectGroups.compactMap { folder -> (folder: URL, members: [UUID])? in
+            let members = store.groupProjects(folder).filter { !$0.needsAccess && !$0.isRemote }.map(\.id)
+            return members.isEmpty ? nil : (URL(fileURLWithPath: folder), members)
+        }
+        let owner = TerminalRequest.resolvedOwner(of: request.directory, among: projects.map { (id: $0.id, folder: $0.url) },
+                                                  groups: groups, current: store.currentProject?.id)
         let start = TerminalStart(line: ScriptCommand.localLine(command: request.command, shell: Shell.launch(store.settings.terminalShell)),
                                   banner: "$ " + request.command, name: request.title, script: nil)
+        let opened: TerminalSession?
         if let project = owner.flatMap({ store.project($0) }) {
             if project.id != store.selectedProjectID { store.select(project) }
-            store.terminals.open(in: project, directory: request.directory, start: start)
+            opened = store.terminals.open(in: project, directory: request.directory, start: start)
         } else {
-            store.terminals.openInFolder(request.directory, start: start)
+            opened = store.terminals.openInFolder(request.directory, start: start)
+        }
+        // The new tab is the one picked and holding the keyboard, with the window in front.
+        store.terminals.isVisible = true
+        showMainWindow()
+        if let session = opened ?? store.terminals.shown(in: store.currentProject) {
+            store.terminals.focus(session)
         }
     }
 
