@@ -272,6 +272,8 @@ final class Settings {
     var confirmCommitPush: Bool
     /// The commit button pushes after the commit, and says so (#121): the way last picked in its menu.
     var commitThenPush: Bool
+    /// What git's settings said about pulls ("none", "merge", "rebase") when the other way was picked last (`pullWay`).
+    var pullsOtherwise: [String]
     /// The code view's scroll bar drawn wide and strong, as VS Code draws it, so it is easy to find and to grab.
     var prominentScrollbars: Bool
     /// The file in miniature beside the code (#126).
@@ -404,6 +406,7 @@ final class Settings {
         useStagingArea = defaults.bool(forKey: "useStagingArea")
         confirmCommitPush = defaults.object(forKey: "confirmCommitPush") as? Bool ?? true
         commitThenPush = defaults.bool(forKey: "commitThenPush")
+        pullsOtherwise = defaults.stringArray(forKey: "pullsOtherwise") ?? []
         prominentScrollbars = defaults.bool(forKey: "prominentScrollbars")
         showMinimap = defaults.bool(forKey: "showMinimap")
         let autoFetch = defaults.object(forKey: "autoFetchMinutes") as? Int ?? 10
@@ -512,6 +515,7 @@ final class Settings {
         defaults.set(useStagingArea, forKey: "useStagingArea")
         defaults.set(confirmCommitPush, forKey: "confirmCommitPush")
         defaults.set(commitThenPush, forKey: "commitThenPush")
+        defaults.set(pullsOtherwise, forKey: "pullsOtherwise")
         defaults.set(prominentScrollbars, forKey: "prominentScrollbars")
         defaults.set(showMinimap, forKey: "showMinimap")
         defaults.set(autoFetchMinutes, forKey: "autoFetchMinutes")

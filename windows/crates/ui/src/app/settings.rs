@@ -566,6 +566,8 @@ pub struct Settings {
     pub confirm_commit_push: bool,
     /// The commit button pushes after the commit, and says so (#121): the way last picked in its menu.
     pub commit_then_push: bool,
+    /// What git's settings said about pulls ("none", "merge", "rebase") when the other way was picked last (`pull_way`).
+    pub pulls_otherwise: Vec<String>,
     /// The proxy git uses for remotes over HTTPS and SSH, such as http://127.0.0.1:7890 (#66); None: git's own settings.
     pub network_proxy: Option<String>,
     /// The command new terminals in this computer's folders run, such as Git Bash (#92); None: the usual shell.
@@ -813,6 +815,7 @@ impl Default for Settings {
             use_staging_area: false,
             confirm_commit_push: true,
             commit_then_push: false,
+            pulls_otherwise: Vec::new(),
             network_proxy: None,
             terminal_shell: None,
             tree_open_app: None,
@@ -929,6 +932,7 @@ impl Settings {
                 "removed" => s.removed.push(PathBuf::from(v)),
                 "inactive" => s.inactive.push(PathBuf::from(v)),
                 "seenTip" => s.seen_tips.push(v.to_string()),
+                "pullOtherwise" => s.pulls_otherwise.push(v.to_string()),
                 "recentAction" => s.recent_actions.push(v.to_string()),
                 "terminalTabsSaved" => {
                     s.terminal_tabs.get_or_insert_with(Vec::new);
@@ -1399,6 +1403,9 @@ impl Settings {
         }
         put("authorAvatars", self.author_avatars.key().into());
         put("branchDoubleClick", self.branch_double_click.key().into());
+        for kind in &self.pulls_otherwise {
+            put("pullOtherwise", kind.clone());
+        }
         for tip in &self.seen_tips {
             put("seenTip", tip.clone());
         }
