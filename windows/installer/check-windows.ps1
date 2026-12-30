@@ -255,7 +255,7 @@ Write-Host 'A file dragged out of the window: let go in the window itself, and o
 # The first file of the changes, in its folder.
 Set-Content "$work\site\pages\about.html" '<h1>About the site</h1>'
 [Desktop]::Place($main, 0, 0, 900, 600, $false)
-[Desktop]::Place($notes, 560, 280, 460, 360, $true)
+[Desktop]::Place($notes, 450, 280, 560, 360, $true)
 [Desktop]::PointAt($main, 380, 300, $false)
 Start-Sleep -Seconds 4
 Picture '7-before'
