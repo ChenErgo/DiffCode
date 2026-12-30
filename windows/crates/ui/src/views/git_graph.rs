@@ -687,7 +687,7 @@ fn details_pane(app: &mut App, vs: &mut ViewState, ui: &mut Ui, rect: Rect) {
     let mut clicks = RowClicks::default();
     let (docked, flat) = (app.graph_docked(), app.settings.flat_list);
     let selected = app.git_graph.picked_row.clone().or(on_screen);
-    let view = ListView::new(list_id, area, t.s(24.0), row_ids, selected.as_deref());
+    let view = ListView::new(list_id, area, t.s(24.0), row_ids, selected.as_deref()).draggable();
     let result = components::list(ui, vs.list(list_id.with("memory")), view, |ui, i, r, _, _| {
         draw_change_row(ui, list_id, &rows[i], i, r, flat.then_some(""), None, &mut clicks);
     });
@@ -706,6 +706,11 @@ fn details_pane(app: &mut App, vs: &mut ViewState, ui: &mut Ui, rect: Rect) {
         match rows.iter().find(|r| r.id == picked).and_then(|r| r.file()).filter(|_| docked) {
             Some(file) => open = Some(file),
             None => app.git_graph.picked_row = Some(picked),
+        }
+    }
+    if let Some(i) = result.drag {
+        if let Some(id) = app.git_graph.project {
+            app.drag_graph_commit_changes(&rows[i].id, id, &commit.hash);
         }
     }
     if let Some((key, _, index)) = result.key.filter(|(_, mods, _)| mods.none()) {
