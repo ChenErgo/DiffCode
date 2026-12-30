@@ -899,6 +899,7 @@ impl App {
         project.shows_file_details = self.settings.tree_file_details;
         project.uses_staging_area = self.settings.use_staging_area;
         project.sets_files_apart = self.settings.files_apart;
+        project.lists_new_among = self.settings.new_files_among;
         project.filters_by_pattern = self.settings.filters_by_pattern;
         project.tracks_last_change = !self.orders_projects_by_hand();
         self.apply_display_name(&mut project);
@@ -1523,6 +1524,7 @@ impl App {
         project.shows_file_details = self.settings.tree_file_details;
         project.uses_staging_area = self.settings.use_staging_area;
         project.sets_files_apart = self.settings.files_apart;
+        project.lists_new_among = self.settings.new_files_among;
         project.filters_by_pattern = self.settings.filters_by_pattern;
         project.tracks_last_change = !self.orders_projects_by_hand();
         project.worktree_of = Some(owner);

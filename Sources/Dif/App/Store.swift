@@ -529,6 +529,7 @@ final class AppStore {
         project.showsIgnored = settings.showIgnoredFiles
         project.usesStagingArea = settings.useStagingArea
         project.setsFilesApart = settings.filesApart
+        project.listsNewAmong = settings.newFilesAmong
         project.displayName = settings.projectNames[project.key]
         applyOnlyFolder(to: project)
         project.startWatching()

@@ -1348,6 +1348,15 @@ struct SettingsView: View {
                     .multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            row(L("Unversioned files", "未跟踪文件")) {
+                Picker("", selection: Binding(get: { settings.newFilesAmong }, set: { store.setNewFilesAmong($0) })) {
+                    Text(L("Listed separately", "单独分组")).tag(false)
+                    Text(L("Among the changes", "和变更排在一起")).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: UI.s(240), alignment: .trailing)
+            }
             VStack(alignment: .trailing, spacing: 6) {
                 row(L("Commit and Push", "提交并推送")) {
                     Picker("", selection: Binding(get: { settings.confirmCommitPush }, set: { settings.confirmCommitPush = $0; settings.save() })) {

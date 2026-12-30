@@ -347,6 +347,13 @@ pub fn default_commands(app: &App) -> Vec<Command> {
             |a| a.fold_or_open_all_on_screen(),
         ),
         Command::new("view.testsApart", l("Group Tests and Images Separately", "测试和图片单独分组"), Icon::Beaker, View, |a| a.toggle_files_apart()),
+        Command::new(
+            "view.newAmong",
+            l("List Unversioned Files among the Changes or Separately", "未跟踪文件：和变更排在一起 / 单独分组"),
+            Icon::List,
+            View,
+            |a| a.set_new_files_among(!a.settings.new_files_among),
+        ),
         // The projects' list (#132), as its header's buttons do; during a search, what the search found.
         Command::new("projects.expandAll", l("Expand All Projects", "全部展开项目"), Icon::ArrowExpandAll, View, |a| a.expand_all_projects()),
         Command::new("projects.collapseAll", l("Collapse All Projects", "全部折叠项目"), Icon::ArrowCollapseAll, View, |a| a.collapse_all_projects()),

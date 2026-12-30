@@ -238,7 +238,7 @@ mod tests {
     fn the_button_folds_while_a_folder_in_sight_is_open() {
         let all = |folded: &[&str], flat: bool| {
             let folded = folded.iter().map(|id| id.to_string()).collect();
-            FoldAll::of(&change_tree::rows_from("", &changes(), flat, &folded, &"".into(), true, false))
+            FoldAll::of(&change_tree::rows_from("", &changes(), flat, &folded, &"".into(), true, change_tree::ListHeaders::default()))
         };
         assert_eq!(all(&[], false), Some(FoldAll::Fold));
         assert_eq!(all(&["d:changes:docs", "d:changes:Tests/Helpers", "d:unversioned:tools"], false), Some(FoldAll::Fold), "src is still open");

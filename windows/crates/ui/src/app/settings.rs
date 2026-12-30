@@ -488,6 +488,8 @@ pub struct Settings {
     /// The tests and the images of a list of files under headers of their own (`FilesApart`). Saved as "testsApart": it was
     /// for the tests alone at first.
     pub files_apart: bool,
+    /// Untracked files are listed among the changes instead of under a header of their own (#222).
+    pub new_files_among: bool,
     /// What is typed over a list of files is a regular expression (#213).
     pub filters_by_pattern: bool,
     /// The features pointed out already, or in use without that (`FeatureTip`).
@@ -772,6 +774,7 @@ impl Default for Settings {
             ignore_whitespace: false,
             flat_list: false,
             files_apart: false,
+            new_files_among: false,
             filters_by_pattern: false,
             seen_tips: Vec::new(),
             layout: Preset::Standard,
@@ -1045,6 +1048,7 @@ impl Settings {
         s.ignore_whitespace = b("ignoreWhitespace").unwrap_or(false);
         s.flat_list = b("flatList").unwrap_or(false);
         s.files_apart = b("testsApart").unwrap_or(false);
+        s.new_files_among = b("newFilesAmong").unwrap_or(false);
         s.filters_by_pattern = b("filtersByPattern").unwrap_or(false);
         for key in SizeKey::ALL {
             if let Some(v) = f(key.name()) {
@@ -1214,6 +1218,7 @@ impl Settings {
         put("ignoreWhitespace", self.ignore_whitespace.to_string());
         put("flatList", self.flat_list.to_string());
         put("testsApart", self.files_apart.to_string());
+        put("newFilesAmong", self.new_files_among.to_string());
         put("filtersByPattern", self.filters_by_pattern.to_string());
         put("layout", self.layout.key().to_string());
         for key in SizeKey::ALL {

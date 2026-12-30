@@ -76,10 +76,12 @@ enum ChangeTree {
     ///   - from: the folder the tree starts at: the way there, the same for every file, is not drawn. What is elsewhere
     ///     follows by its whole path. "" for the repository's top.
     ///   - splitUnversioned: show untracked files under their own "Unversioned Files" header, as IntelliJ does.
-    ///   - filesApart: the tests and the images come last, each under a header of their own (`FilesApart`). In the
-    ///     staging-area mode each of its lists has them at its own end, as what a commit takes is what is under "Staged".
+    ///   - headers: with `.filesApart` the tests and the images come last, each under a header of their own (`FilesApart`).
+    ///     In the staging-area mode each of its lists has them at its own end, as what a commit takes is what is under
+    ///     "Staged". With `.newAmong` untracked files are among the changes after all (#222).
     static func rows(from: String = "", changes: [FileChange], flat: Bool, collapsed: Set<String>, filter: FileFilter,
-                     splitUnversioned: Bool, filesApart: Bool = false) -> [ChangeRow] {
+                     splitUnversioned: Bool, headers: ListHeaders = []) -> [ChangeRow] {
+        let filesApart = headers.contains(.filesApart)
         let visible = passing(changes, filter, from: from)
 
         // The staging-area mode (#35) lists what is staged first, then what is not.
@@ -100,15 +102,15 @@ enum ChangeTree {
             }
         }
         guard filesApart else {
-            return splitUnversioned ? grouped(visible, groups, flat: flat, collapsed: collapsed, from: from, by: group(of:)) : files(visible, "c", depth: 0)
+            return splitUnversioned ? grouped(visible, groups, flat: flat, collapsed: collapsed, from: from) { group(of: $0, headers) } : files(visible, "c", depth: 0)
         }
         guard splitUnversioned else { return divided(visible, "c", prefix: "", depth: 0) }
         guard staging else {
             groups += ApartKind.allCases.map { ($0.rawValue, title(of: $0)) }
-            return grouped(visible, groups, flat: flat, collapsed: collapsed, from: from) { group(of: $0, filesApart: true) }
+            return grouped(visible, groups, flat: flat, collapsed: collapsed, from: from) { group(of: $0, headers) }
         }
         return groups.flatMap { key, title in
-            let list = visible.filter { group(of: $0) == key }
+            let list = visible.filter { self.list(of: $0, headers) == key }
             return section(key, title, list, collapsed: collapsed) { divided(list, key, prefix: key + ".", depth: 1) }
         }
     }
@@ -219,28 +221,29 @@ enum ChangeTree {
 
     /// Files in display order, ignoring collapsed state. `from` as `rows` takes it.
     static func orderedFiles(from: String = "", changes: [FileChange], flat: Bool, filter: FileFilter, splitUnversioned: Bool,
-                             filesApart: Bool = false) -> [FileChange] {
-        rows(from: from, changes: changes, flat: flat, collapsed: [], filter: filter, splitUnversioned: splitUnversioned, filesApart: filesApart)
+                             headers: ListHeaders = []) -> [FileChange] {
+        rows(from: from, changes: changes, flat: flat, collapsed: [], filter: filter, splitUnversioned: splitUnversioned, headers: headers)
             .compactMap(\.file)
     }
 
-    /// Which group of the list a change is under: "staged" (#35), "unversioned" or "changes".
-    static func group(of change: FileChange) -> String {
+    /// Which part of the list a change is in: "staged" (#35), "unversioned" or "changes".
+    static func list(of change: FileChange, _ headers: ListHeaders) -> String {
         if change.stage == .staged { return "staged" }
-        return change.kind == .untracked ? "unversioned" : "changes"
+        return change.kind == .untracked && !headers.contains(.newAmong) ? "unversioned" : "changes"
     }
 
-    /// `group(of:)`, in a list that may set files apart: "tests", or in the staging-area mode "staged.tests" and the like.
-    static func group(of change: FileChange, filesApart: Bool) -> String {
-        let group = group(of: change)
-        guard filesApart, let kind = ApartKind.of(change) else { return group }
-        return change.stage == nil ? kind.rawValue : "\(group).\(kind.rawValue)"
+    /// The header a change is under: its part of the list or, for a file set apart, "tests", in the staging-area mode
+    /// "staged.tests" and the like.
+    static func group(of change: FileChange, _ headers: ListHeaders) -> String {
+        let list = list(of: change, headers)
+        guard headers.contains(.filesApart), let kind = ApartKind.of(change) else { return list }
+        return change.stage == nil ? kind.rawValue : "\(list).\(kind.rawValue)"
     }
 
     /// The files a set of rows stands for: file rows themselves, and everything under folder and group rows.
     /// Returned in the order of `changes`, each file once.
-    static func files(for ids: Set<String>, in changes: [FileChange], filesApart: Bool = false) -> [FileChange] {
-        let rows = RowSet(ids, filesApart: filesApart)
+    static func files(for ids: Set<String>, in changes: [FileChange], headers: ListHeaders = []) -> [FileChange] {
+        let rows = RowSet(ids, headers: headers)
         return changes.filter(rows.holds)
     }
 
@@ -249,10 +252,10 @@ enum ChangeTree {
         private var staged = Set<String>(), others = Set<String>()
         private var groups = Set<String>()
         private var folders: [(group: String, prefix: String)] = []
-        private let filesApart: Bool
+        private let headers: ListHeaders
 
-        init(_ ids: Set<String>, filesApart: Bool = false) {
-            self.filesApart = filesApart
+        init(_ ids: Set<String>, headers: ListHeaders = []) {
+            self.headers = headers
             for id in ids {
                 if id.hasPrefix("f:") {
                     let path = ChangeRow.path(ofFileID: id)
@@ -268,7 +271,7 @@ enum ChangeTree {
         func holds(_ change: FileChange) -> Bool {
             // Files alone are asked for most, of every change each time a button is drawn: no need to know their groups then.
             if groups.isEmpty, folders.isEmpty { return isPicked(change) }
-            return holds(change, in: ChangeTree.group(of: change, filesApart: filesApart))
+            return holds(change, in: ChangeTree.group(of: change, headers))
         }
 
         private func isPicked(_ change: FileChange) -> Bool { (change.stage == .staged ? staged : others).contains(change.path) }
@@ -276,7 +279,7 @@ enum ChangeTree {
         /// `holds`, in a list that has the change under `group`.
         func holds(_ change: FileChange, in group: String) -> Bool {
             if isPicked(change) || groups.contains(group) { return true }
-            let isApart = filesApart && ChangeTree.apartKind(ofGroup: group) != nil
+            let isApart = headers.contains(.filesApart) && ChangeTree.apartKind(ofGroup: group) != nil
             // The staging-area mode's lists hold what is set apart at their ends too.
             if isApart, let dot = group.lastIndex(of: "."), groups.contains(String(group[..<dot])) { return true }
             // "c" is the single, unsplit group of a commit's file list.

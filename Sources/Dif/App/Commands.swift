@@ -330,6 +330,11 @@ extension AppStore {
             AppCommand(id: "view.testsApart", title: L("Group Tests and Images Separately", "测试和图片单独分组"), symbol: "testtube.2", group: .view) { [weak self] in
                 self?.toggleFilesApart()
             },
+            AppCommand(id: "view.newAmong", title: L("List Unversioned Files among the Changes or Separately", "未跟踪文件：和变更排在一起 / 单独分组"),
+                       symbol: "list.dash", group: .view) { [weak self] in
+                guard let self else { return }
+                self.setNewFilesAmong(!self.settings.newFilesAmong)
+            },
             // The projects' list (#132), as its header's buttons do; during a search, what the search found.
             AppCommand(id: "projects.expandAll", title: L("Expand All Projects", "全部展开项目"), symbol: "arrow.up.and.line.horizontal.and.arrow.down",
                        group: .view, isEnabled: { [weak self] in self?.canExpandAllProjects == true }) { [weak self] in self?.expandAllProjects() },

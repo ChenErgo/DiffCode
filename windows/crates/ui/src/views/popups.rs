@@ -1752,6 +1752,13 @@ fn settings(app: &mut App, vs: &mut ViewState, ui: &mut Ui, platform: &mut dyn P
                 ui.label_with(line, &note, t.font(11.5), t.text3, Align::Right, Overflow::Ellipsis);
                 y += t.s(28.0);
 
+                let r = row(ui, &mut y, &l("Unversioned files", "未跟踪文件"));
+                let titles = vec![l("Listed separately", "单独分组"), l("Among the changes", "和变更排在一起")];
+                let current = usize::from(app.settings.new_files_among);
+                if let Some(i) = segmented(ui, Id::new("set-new-files"), Rect::new(r.right() - control_w, r.y, control_w, r.h), &titles, current) {
+                    app.set_new_files_among(i == 1);
+                }
+
                 let r = row(ui, &mut y, &l("Commit and Push", "提交并推送"));
                 let titles = vec![l("Confirm the push", "先确认推送"), l("Push at once", "直接推送")];
                 let current = usize::from(!app.settings.confirm_commit_push);
@@ -1980,8 +1987,9 @@ fn settings_height(app: &App, ui: &Ui, section: SettingsSection, restart: bool, 
         SettingsSection::Viewer => (6, 1, 0.0),
         // The staging area's, Commit and Push's (#62), the automatic fetch's (#51), the author pictures' (#82), the
         // branch double-click's (#131), the proxy's (#66), the AI's (#35), the message format's (#123) and, with a
-        // terminal, its shell's (#92) and the notifications' (#134); the file tree double-click's row (#104) has none.
-        SettingsSection::Git => (10 + if app.has_terminal() { 2 } else { 0 }, 8 + if app.has_terminal() { 2 } else { 0 }, 0.0),
+        // terminal, its shell's (#92) and the notifications' (#134); the rows of the untracked files (#222)
+        // and of the file tree's double-click (#104) have none.
+        SettingsSection::Git => (11 + if app.has_terminal() { 2 } else { 0 }, 8 + if app.has_terminal() { 2 } else { 0 }, 0.0),
     };
     let rows = rows as f32;
     t.s(20.0) * 2.0 + rows * t.s(28.0) + (rows - 1.0) * t.s(16.0) + notes as f32 * t.s(28.0) + t.s(extra)

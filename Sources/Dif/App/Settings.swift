@@ -178,6 +178,8 @@ final class Settings {
     /// The tests and the images of a list of files under headers of their own (`FilesApart`). Saved as "testsApart": it was
     /// for the tests alone at first.
     var filesApart: Bool
+    /// Untracked files are listed among the changes instead of under a header of their own (#222).
+    var newFilesAmong: Bool
     /// The features pointed out already, or in use without that (`FeatureTip`).
     var seenTips: Set<String>
     var sidebarWidth: Double
@@ -370,6 +372,7 @@ final class Settings {
         flatList = defaults.bool(forKey: "flatList")
         filtersByPattern = defaults.bool(forKey: "filtersByPattern")
         filesApart = defaults.bool(forKey: "testsApart")
+        newFilesAmong = defaults.bool(forKey: "newFilesAmong")
         seenTips = Set(defaults.stringArray(forKey: "seenTips") ?? [])
         let sidebar = defaults.object(forKey: "sidebarWidth") as? Double ?? 240
         sidebarWidth = min(Self.sidebarRange.upperBound, max(Self.sidebarRange.lowerBound, sidebar))
@@ -477,6 +480,7 @@ final class Settings {
         defaults.set(flatList, forKey: "flatList")
         defaults.set(filtersByPattern, forKey: "filtersByPattern")
         defaults.set(filesApart, forKey: "testsApart")
+        defaults.set(newFilesAmong, forKey: "newFilesAmong")
         defaults.set(seenTips.sorted(), forKey: "seenTips")
         defaults.set(sidebarWidth, forKey: "sidebarWidth")
         defaults.set(listWidth, forKey: "listWidth")
