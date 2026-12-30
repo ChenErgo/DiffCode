@@ -952,7 +952,7 @@ fn graph_row(
 
     // From the left: the labels and the subject.
     let x = lanes_rect.right() + t.s(8.0);
-    let chips = labels_and_subject(ui, &commit.refs, &commit.subject, Rect::new(x, rect.y, (right - x).max(0.0), rect.h), t.s(8.0), SubjectRoom::AfterNames);
+    let chips = labels_and_subject(ui, &commit.refs, &commit.subject, Rect::new(x, rect.y, (right - x).max(0.0), rect.h), t.s(8.0), SubjectRoom::AfterNames, Some(t.lane(row.color)));
 
     ui.clipped(lanes_rect, |ui| draw_lanes(ui, row, lanes_rect.x, rect, ui.theme.elevated));
     chips

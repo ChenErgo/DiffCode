@@ -805,7 +805,7 @@ private struct GraphRowView: View {
             // there are few the text is not far off, on whichever row more of them run.
             Color.clear.frame(width: GraphLanes.width(lanes: min(lanes, row.width)))
             HStack(spacing: 6) {
-                LabeledSubject(refs: commit.refs, subject: commit.subject, spacing: 8)
+                LabeledSubject(refs: commit.refs, subject: commit.subject, spacing: 8, lane: row.color)
                 if model.unpushed.contains(commit.hash) { UnpushedMark() }
             }
             .padding(.trailing, columns.author ? 16 : 0) // with the spacing, 24 points to the author
