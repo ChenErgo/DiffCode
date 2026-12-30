@@ -261,6 +261,8 @@ Start-Sleep -Seconds 4
 Picture '7-before'
 [Desktop]::Drag($main, 380, 103, $main, 420, 260)
 Start-Sleep -Seconds 4
+# Pressed, the file is the one that shows.
+$main = 'about.html — site — DiffCode'
 Windows (@($notes, $plan, $page, $main, $pair, $codex) + $three); Picture '7-same-window'
 [Desktop]::Drag($main, 380, 103, $notes, 200, 200)
 $about = 'about.html — pages — DiffCode'
