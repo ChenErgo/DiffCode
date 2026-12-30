@@ -1625,6 +1625,12 @@ final class TerminalManager {
         add(projectID: nil, directory: URL(fileURLWithPath: NSHomeDirectory()), start: nil, takeFocus: takeFocus)
     }
 
+    /// Opens a new tab of no project in `directory`, for `diffcode terminal` in a folder of no project (DC-TABAPI-1230).
+    @discardableResult
+    func openInFolder(_ directory: URL, start: TerminalStart? = nil, takeFocus: Bool = true) -> TerminalSession? {
+        add(projectID: nil, directory: directory, start: start, takeFocus: takeFocus)
+    }
+
     @discardableResult
     private func add(projectID: UUID?, directory: URL, start: TerminalStart?, takeFocus: Bool) -> TerminalSession? {
         guard AppEnvironment.hasTerminal else { return nil }

@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var pendingItems: [GivenItems] = []
     private var pendingFolders: [URL] = []
     private var pendingComparisons: [[URL]] = []
+    /// `diffcode terminal` requests that came before launch finished (DC-TABAPI-1230).
+    private var pendingTerminals: [TerminalRequest] = []
     private var pendingMain = false
     private var launched = false
     /// Set once quitting was agreed to (or, in an unattended test run, is not to be asked about).
@@ -95,8 +97,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // window stays out of sight until asked for. A launch AppKit calls no plain one (Finder's Services menu starting DiffCode)
         // gives what it was started for a moment to arrive.
         let plain = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
-        let nothingAsked = pendingFolders.isEmpty && pendingComparisons.isEmpty && given.isEmpty
-        if pendingMain || (nothingAsked && plain) {
+        let nothingAsked = pendingFolders.isEmpty && pendingComparisons.isEmpty && pendingTerminals.isEmpty && given.isEmpty
+        if pendingMain || !pendingTerminals.isEmpty || (nothingAsked && plain) {
             showMainWindow()
         } else if nothingAsked {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -106,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         given.forEach { open($0) }
         pendingFolders.forEach { openFolderWindow($0) }
         pendingComparisons.forEach { compare($0) }
+        pendingTerminals.forEach { openTerminal($0) }
         #if DEBUG || DIF_HOOKS
         DebugHooks.run(store: mainStore, window: window)
         #endif
@@ -123,6 +126,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if launched { openFolderWindow(folder) } else { pendingFolders.append(folder) }
             case .compare(let pair)?:
                 if launched { compare(pair) } else { pendingComparisons.append(pair) }
+            case .terminal(let request)?:
+                if launched { openTerminal(request) } else { pendingTerminals.append(request) }
             case nil:
                 if url.isFileURL { files.append(url) }
             }
@@ -159,6 +164,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// `diffcode terminal` (DC-TABAPI-1230): a new terminal tab in the main window, in the request's folder, with the
+    /// command typed at its shell's prompt as if the user had typed it. The window comes forward with the tab selected.
+    func openTerminal(_ request: TerminalRequest) {
+        guard AppEnvironment.hasTerminal, TerminalRequest.isDirectory(request.directory.path) else { return }
+        if !launched {
+            pendingTerminals.append(request)
+            return
+        }
+        showMainWindow()
+        let store = mainStore
+        let projects = store.projects.filter { !$0.needsAccess && !$0.isRemote }
+        let owner = TerminalRequest.owner(of: request.directory, among: projects.map { (id: $0.id, folder: $0.url) })
+        let start = TerminalStart(line: ScriptCommand.localLine(command: request.command, shell: Shell.launch(store.settings.terminalShell)),
+                                  banner: "$ " + request.command, name: request.title, script: nil)
+        if let project = owner.flatMap({ store.project($0) }) {
+            if project.id != store.selectedProjectID { store.select(project) }
+            store.terminals.open(in: project, directory: request.directory, start: start)
+        } else {
+            store.terminals.openInFolder(request.directory, start: start)
+        }
     }
 
     /// The notification of a finished command was clicked (#134): its window comes forward, with its terminal.
