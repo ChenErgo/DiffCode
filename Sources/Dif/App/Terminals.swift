@@ -1356,7 +1356,7 @@ final class TerminalManager {
         readCommands(inFront: true, at: leftFrontAt)
     }
 
-    /// The switch in Settings › Git & Tools.
+    /// The switch in Settings › Tools.
     func setNotifyCommandEnd(_ on: Bool) {
         guard let store, store.settings.notifyCommandEnd != on else { return }
         store.settings.notifyCommandEnd = on
