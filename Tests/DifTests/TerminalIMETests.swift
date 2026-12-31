@@ -86,9 +86,9 @@ final class TerminalIMETests: XCTestCase {
         // While composing, the same key belongs to the input method.
         XCTAssertEqual(DifTerminalView.monitoredKey(left, flags: flags, keyCode: 123, optionAsMeta: true, isComposing: true),
                        .compose)
-        // Escape cancels the composition instead of being sent to the program; ⌘ shortcuts still pass.
+        // Escape goes to the input method, which cancels the composition; it is not sent to the program, and ⌘ shortcuts still pass.
         XCTAssertEqual(DifTerminalView.monitoredKey("\u{1b}", flags: [], keyCode: 53, optionAsMeta: true, isComposing: true),
-                       .cancelComposition)
+                       .compose)
         XCTAssertEqual(DifTerminalView.monitoredKey("c", flags: .command, keyCode: 8, optionAsMeta: true, isComposing: true),
                        .pass)
         // Ordinary keys are not the monitor's in either case.

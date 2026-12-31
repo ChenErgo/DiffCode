@@ -345,8 +345,8 @@ final class DifTerminalView: TerminalView, @preconcurrency TerminalViewDelegate 
     // With a layer of our own, AppKit no longer turns view invalidation into layer invalidation; do it here.
     override func setNeedsDisplay(_ invalidRect: NSRect) {
         super.setNeedsDisplay(invalidRect)
-        // The cursor may have moved with the program's output: the composition follows it.
-        if marked.hasText { updateMarkedOverlay() }
+        // What the program printed may have moved the cursor, and the composition with it.
+        if hasMarkedText() { placeComposition() }
         guard let layer else { return }
         let dirty = invalidRect.insetBy(dx: -1, dy: -1).intersection(bounds)
         // SwiftTerm sometimes passes its frame (superview coordinates) to mean "everything".
@@ -401,19 +401,15 @@ final class DifTerminalView: TerminalView, @preconcurrency TerminalViewDelegate 
             }
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, event.window === self.window, self.window?.firstResponder === self else { return event }
-                switch Self.monitoredKey(event.charactersIgnoringModifiers, flags: event.modifierFlags, keyCode: event.keyCode,
-                                         optionAsMeta: self.optionAsMetaKey, isComposing: self.hasMarkedText()) {
+                switch Self.monitoredKey(event.charactersIgnoringModifiers, flags: event.modifierFlags,
+                                         keyCode: event.keyCode, optionAsMeta: self.optionAsMetaKey,
+                                         isComposing: self.hasMarkedText()) {
                 case .pass:
                     return event
                 case .compose:
                     self.interpretKeyEvents([event])
                     return nil
-                case .cancelComposition:
-                    self.clearMarkedText()
-                    return nil
                 case .send(let bytes):
-                    // An input method that takes the key has already typed it; it does not go to the program as well.
-                    if let context = NSTextInputContext.current, context.handleEvent(event) { return nil }
                     self.send(bytes)
                     return nil
                 }
@@ -428,107 +424,88 @@ final class DifTerminalView: TerminalView, @preconcurrency TerminalViewDelegate 
             keyMonitor = nil
             linkMonitor = nil
             showLink(nil)
+            endComposition()
         }
     }
 
-    // MARK: Input method
+    // MARK: Composing (PR #226)
 
-    /// The text an input method is composing, shown at the cursor until it is committed or cancelled.
-    private var marked = TerminalMarkedText()
-    private var markedOverlay: TerminalMarkedTextOverlay?
+    /// What an input method is composing, shown at the cursor until it is typed or dropped. SwiftTerm leaves this part of
+    /// `NSTextInputClient` empty: the letters of a pinyin were nowhere to be seen.
+    private var composed = ""
+    private var composedSelection = NSRange(location: 0, length: 0)
+    private var compositionView: TerminalCompositionView?
 
-    /// Whether an input method is composing at the cursor. SwiftTerm 1.11.2 leaves the marked text methods empty,
-    /// so the view tracks it itself and draws the composition.
-    override func hasMarkedText() -> Bool { marked.hasText }
+    override func hasMarkedText() -> Bool { !composed.isEmpty }
 
-    override func markedRange() -> NSRange { marked.markedRange }
-
-    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        marked.setText(TerminalMarkedText.plainText(string), selectedRange: selectedRange)
-        updateMarkedOverlay()
+    override func markedRange() -> NSRange {
+        composed.isEmpty ? NSRange(location: NSNotFound, length: 0) : NSRange(location: 0, length: composed.utf16.count)
     }
 
+    override func selectedRange() -> NSRange {
+        composed.isEmpty ? super.selectedRange() : composedSelection
+    }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        composed = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
+        let length = composed.utf16.count
+        let start = selectedRange.location == NSNotFound ? length : min(max(0, selectedRange.location), length)
+        composedSelection = NSRange(location: start, length: min(max(0, selectedRange.length), length - start))
+        // Typing goes to the cursor's line, which shows again as it does for any key.
+        if !composed.isEmpty, isScrolledBack { scroll(toPosition: 1) }
+        placeComposition()
+    }
+
+    /// The input method is done with what it composed, which counts as typed.
     override func unmarkText() {
-        clearMarkedText()
+        let text = composed
+        endComposition()
+        if !text.isEmpty { super.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
     }
 
     override func insertText(_ string: Any, replacementRange: NSRange) {
-        clearMarkedText()
+        endComposition()
         super.insertText(string, replacementRange: replacementRange)
     }
 
-    /// What the key monitor does with a key that reached this terminal. SwiftTerm's `keyDown` cannot be overridden
-    /// from outside it, so the monitor decides here instead.
-    enum MonitoredKey: Equatable {
-        /// Not the monitor's: on to SwiftTerm.
-        case pass
-        /// Goes to the input method composing at the cursor.
-        case compose
-        /// Escape while composing: cancels the composition, writing nothing to the program.
-        case cancelComposition
-        /// The bytes to send to the program.
-        case send([UInt8])
+    /// Ends the composition here and in the input method, typing nothing: the keyboard went elsewhere.
+    func dropComposition() {
+        guard hasMarkedText() else { return }
+        endComposition()
+        inputContext?.discardMarkedText()
     }
 
-    private static let escapeKeyCode: UInt16 = 53
-
-    static func monitoredKey(_ characters: String?, flags: NSEvent.ModifierFlags, keyCode: UInt16,
-                             optionAsMeta: Bool, isComposing: Bool) -> MonitoredKey {
-        if isComposing {
-            // While an input method is composing, every key belongs to it (candidates, cancelling, moving inside
-            // the composition), not to the terminal's own Option and Ctrl shortcuts; ⌘ shortcuts still go past.
-            if flags.contains(.command) { return .pass }
-            if keyCode == escapeKeyCode, flags.intersection([.command, .option, .control]).isEmpty {
-                return .cancelComposition
-            }
-            return .compose
-        }
-        guard let bytes = modifiedKey(characters, flags: flags, optionAsMeta: optionAsMeta) else { return .pass }
-        return .send(bytes)
+    /// Whether a key is the input method's: every one while it composes (its candidates, Escape), but the app's own with ⌘.
+    /// SwiftTerm would send ⌃ and ⌥ with a letter to the program, and `modifiedKey` ⇧ with an arrow.
+    func composes(with event: NSEvent) -> Bool {
+        hasMarkedText() && !event.modifierFlags.contains(.command)
     }
 
-    private func updateMarkedOverlay() {
-        guard marked.hasText, let origin = markedTextOrigin() else {
-            if let overlay = markedOverlay {
-                overlay.removeFromSuperview()
-                markedOverlay = nil
-            }
+    private func endComposition() {
+        composed = ""
+        placeComposition()
+    }
+
+    /// Scrolled up from the cursor's screen. The alternate screen has nothing to scroll.
+    private var isScrolledBack: Bool { canScroll && scrollPosition < 1 }
+
+    /// Puts the composition at the cursor, over what the program shows there, also while the program hides the cursor
+    /// (coding agents draw one of their own); what would run past the right edge starts further left.
+    private func placeComposition() {
+        guard !composed.isEmpty else {
+            compositionView?.removeFromSuperview()
+            compositionView = nil
             return
         }
-        let overlay = markedOverlay ?? TerminalMarkedTextOverlay(frame: bounds)
-        if markedOverlay == nil {
-            overlay.autoresizingMask = [.width, .height]
-            addSubview(overlay)
-            markedOverlay = overlay
-        }
-        overlay.frame = bounds
-        overlay.origin = origin
-        overlay.font = font
-        overlay.color = nativeForegroundColor
-        overlay.text = marked.text
-    }
-
-    /// Where the cursor's cell starts in the view: SwiftTerm's own caret when it is shown, else the grid computed
-    /// from the cursor's position. nil when the cursor is off screen.
-    private func markedTextOrigin() -> CGPoint? {
-        if let caret = subviews.first(where: { String(describing: type(of: $0)) == "CaretView" }) {
-            return caret.frame.origin
-        }
-        let terminal = getTerminal()
-        return Self.cellOrigin(column: terminal.buffer.x, row: terminal.buffer.y, cell: cellSize,
-                               boundsHeight: bounds.height, rows: terminal.rows)
-    }
-
-    /// The bottom-left corner of a cell of the terminal grid, as the view draws it; nil for a row off screen.
-    static func cellOrigin(column: Int, row: Int, cell: CGSize, boundsHeight: CGFloat, rows: Int) -> CGPoint? {
-        guard row >= 0, row < rows, column >= 0, cell.width > 0, cell.height > 0 else { return nil }
-        return CGPoint(x: CGFloat(column) * cell.width, y: boundsHeight - CGFloat(row + 1) * cell.height)
-    }
-
-    private func clearMarkedText() {
-        guard marked.hasText else { return }
-        marked.clear()
-        updateMarkedOverlay()
+        let view = compositionView ?? TerminalCompositionView(frame: .zero)
+        compositionView = view
+        // On top: SwiftTerm puts its cursor there again whenever the program shows it.
+        if subviews.last !== view { addSubview(view) }
+        view.show(composed, font: font, color: nativeForegroundColor, background: nativeBackgroundColor)
+        let caret = caretFrame
+        let width = max(caret.width, view.textWidth)
+        view.frame = NSRect(x: max(0, min(caret.minX, bounds.width - width)), y: caret.minY, width: width, height: caret.height)
+        view.isHidden = isScrolledBack
     }
 
     // MARK: Links (#106)
@@ -673,6 +650,32 @@ final class DifTerminalView: TerminalView, @preconcurrency TerminalViewDelegate 
         if flags == .option, optionAsMeta, key == "C" || key == "D" { return nil }
         let modifiers = 1 + (flags.contains(.shift) ? 1 : 0) + (flags.contains(.option) ? 2 : 0) + (flags.contains(.control) ? 4 : 0)
         return Array("\u{1b}[1;\(modifiers)\(key)".utf8)
+    }
+
+    /// What the key monitor does with a key that reached this terminal. SwiftTerm's `keyDown` cannot be overridden
+    /// from outside it, so the monitor decides here instead.
+    enum MonitoredKey: Equatable {
+        /// Not the monitor's: on to SwiftTerm.
+        case pass
+        /// Goes to the input method, which is composing at the cursor.
+        case compose
+        /// The bytes to send to the program.
+        case send([UInt8])
+    }
+
+    /// While an input method composes, every key belongs to it (candidates, cancelling, moving inside the
+    /// composition), not to the terminal's own Option and Ctrl shortcuts; ⌘ shortcuts still go past.
+    static func monitoredKey(_ characters: String?, flags: NSEvent.ModifierFlags, keyCode: UInt16,
+                             optionAsMeta: Bool, isComposing: Bool) -> MonitoredKey {
+        if isComposing, !flags.contains(.command) { return .compose }
+        guard let bytes = modifiedKey(characters, flags: flags, optionAsMeta: optionAsMeta) else { return .pass }
+        return .send(bytes)
+    }
+
+    /// The bottom-left corner of a cell of the terminal grid, as the view draws it; nil for a row off screen.
+    static func cellOrigin(column: Int, row: Int, cell: CGSize, boundsHeight: CGFloat, rows: Int) -> CGPoint? {
+        guard row >= 0, row < rows, column >= 0, cell.width > 0, cell.height > 0 else { return nil }
+        return CGPoint(x: CGFloat(column) * cell.width, y: boundsHeight - CGFloat(row + 1) * cell.height)
     }
 
     /// Scrolling, as other Mac terminals do it. A program that asked for the mouse gets the wheel as its buttons
@@ -1325,6 +1328,7 @@ final class TerminalManager {
                 guard let self else { return }
                 let responder = window.firstResponder
                 let session = self.sessions.first { $0.view === responder }
+                for other in self.sessions where other.view !== responder { other.view.dropComposition() }
                 if self.focusedID != session?.id { self.focusedID = session?.id }
                 if let session {
                     self.picked(session)
@@ -1407,7 +1411,7 @@ final class TerminalManager {
         readCommands(inFront: true, at: leftFrontAt)
     }
 
-    /// The switch in Settings › Git & Tools.
+    /// The switch in Settings › Tools.
     func setNotifyCommandEnd(_ on: Bool) {
         guard let store, store.settings.notifyCommandEnd != on else { return }
         store.settings.notifyCommandEnd = on
@@ -2086,6 +2090,40 @@ final class TerminalManager {
     }
 }
 
+/// An input method's composition in the terminal: its letters on the terminal's background, underlined. Clicks go through
+/// to the terminal.
+final class TerminalCompositionView: NSView {
+    private(set) var text = ""
+    private var font: NSFont?
+    private var background = NSColor.textBackgroundColor
+    private var color = NSColor.textColor
+    private var line: CTLine?
+
+    /// How wide the letters are, in whole points.
+    var textWidth: CGFloat { line.map { ceil(CTLineGetTypographicBounds($0, nil, nil, nil)) } ?? 0 }
+
+    func show(_ text: String, font: NSFont, color: NSColor, background: NSColor) {
+        guard text != self.text || font != self.font || color != self.color || background != self.background else { return }
+        (self.text, self.font, self.color, self.background) = (text, font, color, background)
+        line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))
+        needsDisplay = true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let line, let font, let context = NSGraphicsContext.current?.cgContext else { return }
+        background.setFill()
+        bounds.fill()
+        // On the line SwiftTerm draws the text around it on.
+        context.textMatrix = .identity
+        context.textPosition = CGPoint(x: 0, y: ceil(CTFontGetDescent(font) + CTFontGetLeading(font)))
+        CTLineDraw(line, context)
+        color.setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+    }
+}
+
 /// The line under a web address in the terminal while ⌘ is held over it (#106), and the pointing hand there. Clicks
 /// go through to the terminal.
 final class TerminalLinkOverlay: NSView {
@@ -2150,37 +2188,3 @@ struct TerminalMarkedText: Equatable {
     }
 }
 
-/// The composition under the cursor, underlined, until it is committed or cancelled. Clicks go through to the
-/// terminal.
-final class TerminalMarkedTextOverlay: NSView {
-    var text = "" {
-        didSet { if text != oldValue { needsDisplay = true } }
-    }
-    /// The bottom-left corner of the cursor's cell, in the overlay's coordinates.
-    var origin: CGPoint = .zero {
-        didSet { if origin != oldValue { needsDisplay = true } }
-    }
-    var font: NSFont = .monospacedSystemFont(ofSize: 13, weight: .regular) {
-        didSet { needsDisplay = true }
-    }
-    var color: NSColor = .textColor {
-        didSet { needsDisplay = true }
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard !text.isEmpty else { return }
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: color,
-            .underlineStyle: NSUnderlineStyle.single.rawValue,
-            .underlineColor: color,
-        ]
-        let string = NSAttributedString(string: text, attributes: attributes)
-        let size = string.size()
-        let lineHeight = ceil(font.ascender - font.descender + font.leading)
-        let y = origin.y + max(0, (lineHeight - size.height) / 2)
-        string.draw(at: NSPoint(x: origin.x, y: y))
-    }
-}
