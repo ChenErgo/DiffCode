@@ -2202,6 +2202,13 @@ enum DebugHooks {
             let text = unescape(argument)
             store.viewer.container?.canvas.setMarkedText(text, selectedRange: NSRange(location: (text as NSString).length, length: 0),
                                                          replacementRange: NSRange(location: NSNotFound, length: 0))
+        case "termmarked":
+            // The same in the terminal: "termmarked:ni hao"; empty drops it, as Escape does.
+            let text = unescape(argument)
+            store.terminals.shown(in: store.currentProject)?.view
+                .setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        case "termcommit":
+            store.terminals.shown(in: store.currentProject)?.view.insertText(unescape(argument), replacementRange: NSRange(location: NSNotFound, length: 0))
         case "commitmarked":
             // The input method commits its composition as `argument`.
             store.viewer.container?.canvas.insertText(unescape(argument), replacementRange: NSRange(location: NSNotFound, length: 0))
