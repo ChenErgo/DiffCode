@@ -1621,10 +1621,13 @@ final class TerminalManager {
         } + pendingTabs
     }
 
-    /// Opens a new tab in the project and gives it the keyboard (unless `takeFocus` is false).
+    /// Opens a new tab in the project and gives it the keyboard (unless `takeFocus` is false). With `background` the tab
+    /// is added without changing the tab on screen, the panel's visibility or the keyboard, and its command starts at
+    /// once though nothing lays it out (DC-TERM-BG-1231).
     @discardableResult
-    func open(in project: Project, directory: URL? = nil, start: TerminalStart? = nil, takeFocus: Bool = true) -> TerminalSession? {
-        add(projectID: project.id, directory: directory ?? project.url, start: start, takeFocus: takeFocus)
+    func open(in project: Project, directory: URL? = nil, start: TerminalStart? = nil, takeFocus: Bool = true,
+              background: Bool = false) -> TerminalSession? {
+        add(projectID: project.id, directory: directory ?? project.url, start: start, takeFocus: takeFocus, background: background)
     }
 
     /// Runs a script: once its last run in the project is over, in that one's tab, afresh and with the old output gone
@@ -1655,20 +1658,36 @@ final class TerminalManager {
 
     /// Opens a new tab of no project in `directory`, for `diffcode terminal` in a folder of no project (DC-TABAPI-1230).
     @discardableResult
-    func openInFolder(_ directory: URL, start: TerminalStart? = nil, takeFocus: Bool = true) -> TerminalSession? {
-        add(projectID: nil, directory: directory, start: start, takeFocus: takeFocus)
+    func openInFolder(_ directory: URL, start: TerminalStart? = nil, takeFocus: Bool = true,
+                      background: Bool = false) -> TerminalSession? {
+        add(projectID: nil, directory: directory, start: start, takeFocus: takeFocus, background: background)
     }
 
     @discardableResult
-    private func add(projectID: UUID?, directory: URL, start: TerminalStart?, takeFocus: Bool) -> TerminalSession? {
+    private func add(projectID: UUID?, directory: URL, start: TerminalStart?, takeFocus: Bool,
+                     background: Bool = false) -> TerminalSession? {
         guard AppEnvironment.hasTerminal else { return nil }
+        // A background tab leaves what the user sees as it is, even when restoring the project's tabs touches it.
+        let kept = background ? (visible: isVisible, selected: selectedID, home: homeTabProjectID, lastActive: lastActive,
+                                 focused: focusedID) : nil
         // The project's tabs from last time come first, as they were (#88).
         if let projectID, let project = store?.project(projectID) { restoreTabs(for: project) }
         // A tab of no project belongs to the project on screen (DC-TERM-TABFIX-1230): it stays in the panel when the
         // project's own tabs are closed.
-        if projectID == nil { homeTabProjectID = store?.currentProject?.id }
+        if projectID == nil, !background { homeTabProjectID = store?.currentProject?.id }
         let session = makeSession(projectID: projectID, directory: directory, start: start)
         openTabs.append(TerminalTab(projectID: projectID, panes: .pane(session.id), active: session.id))
+        if let kept {
+            isVisible = kept.visible
+            selectedID = kept.selected
+            homeTabProjectID = kept.home
+            lastActive = kept.lastActive
+            focusedID = kept.focused
+            tabsChanged()
+            // Nothing lays the tab out while it is off screen, so its command starts here, without the keyboard.
+            session.startIfNeeded()
+            return session
+        }
         isVisible = true
         picked(session)
         tabsChanged()
